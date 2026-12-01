@@ -11,6 +11,9 @@ class AppSettings {
     this.themeMode = 'system',
     this.hidePlaceholders = true,
     this.demoMode = false,
+    this.lastSeenVersion,
+    this.dismissedUpdateBuild,
+    this.lastUpdateCheck,
   });
 
   static const defaultServerUrl = 'https://ta.yrdsb.ca';
@@ -30,12 +33,25 @@ class AppSettings {
   /// Offline demo account with made-up data.
   final bool demoMode;
 
+  /// App version whose "What's new" the user has already seen.
+  final String? lastSeenVersion;
+
+  /// Build number of an update the user chose "Later" on (no more pop-ups
+  /// for it; the banner stays).
+  final int? dismissedUpdateBuild;
+
+  /// When we last asked GitHub for a newer release.
+  final DateTime? lastUpdateCheck;
+
   AppSettings copyWith({
     String? serverUrl,
     bool? notifyNewMarks,
     String? themeMode,
     bool? hidePlaceholders,
     bool? demoMode,
+    String? lastSeenVersion,
+    int? dismissedUpdateBuild,
+    DateTime? lastUpdateCheck,
   }) =>
       AppSettings(
         serverUrl: serverUrl ?? this.serverUrl,
@@ -43,6 +59,9 @@ class AppSettings {
         themeMode: themeMode ?? this.themeMode,
         hidePlaceholders: hidePlaceholders ?? this.hidePlaceholders,
         demoMode: demoMode ?? this.demoMode,
+        lastSeenVersion: lastSeenVersion ?? this.lastSeenVersion,
+        dismissedUpdateBuild: dismissedUpdateBuild ?? this.dismissedUpdateBuild,
+        lastUpdateCheck: lastUpdateCheck ?? this.lastUpdateCheck,
       );
 
   Map<String, Object?> toJson() => {
@@ -51,6 +70,9 @@ class AppSettings {
         'themeMode': themeMode,
         'hidePlaceholders': hidePlaceholders,
         'demoMode': demoMode,
+        'lastSeenVersion': lastSeenVersion,
+        'dismissedUpdateBuild': dismissedUpdateBuild,
+        'lastUpdateCheck': lastUpdateCheck?.toIso8601String(),
       };
 
   factory AppSettings.fromJson(Map<String, Object?> j) => AppSettings(
@@ -59,6 +81,11 @@ class AppSettings {
         themeMode: j['themeMode'] as String? ?? 'system',
         hidePlaceholders: j['hidePlaceholders'] as bool? ?? true,
         demoMode: j['demoMode'] as bool? ?? false,
+        lastSeenVersion: j['lastSeenVersion'] as String?,
+        dismissedUpdateBuild: j['dismissedUpdateBuild'] as int?,
+        lastUpdateCheck: j['lastUpdateCheck'] == null
+            ? null
+            : DateTime.tryParse(j['lastUpdateCheck'] as String),
       );
 
   /// Validates and normalises a user-entered server URL.

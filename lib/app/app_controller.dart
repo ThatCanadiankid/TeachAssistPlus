@@ -1,6 +1,8 @@
 /// App state: who is signed in, the latest grades, and refresh status.
 library;
 
+import 'dart:async';
+
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
@@ -13,11 +15,15 @@ import '../ta/models.dart';
 import '../ta/parsers.dart';
 import '../ta/session.dart';
 import '../ta/ta_client.dart';
+import '../update/updates.dart';
 
 enum AuthState { loading, signedOut, signedIn }
 
 /// Turns background checks on or off (WorkManager). Injected for tests.
 typedef BackgroundScheduler = Future<void> Function({required bool enabled});
+
+/// Reads the installed app's version name and build number.
+typedef VersionLoader = Future<(String, int)> Function();
 
 class AppController extends ChangeNotifier {
   AppController({
@@ -26,6 +32,9 @@ class AppController extends ChangeNotifier {
     required this.settingsStore,
     this.httpClient,
     this.scheduleBackground,
+    this.updates,
+    this.versionLoader,
+    this.whatsNewLoader,
   });
 
   final CredentialStore credentials;
@@ -33,6 +42,11 @@ class AppController extends ChangeNotifier {
   final SettingsStore settingsStore;
   final http.Client? httpClient;
   final BackgroundScheduler? scheduleBackground;
+  final UpdateService? updates;
+  final VersionLoader? versionLoader;
+
+  /// Loads `assets/whats_new.json`.
+  final Future<String> Function()? whatsNewLoader;
 
   AuthState auth = AuthState.loading;
   AppSettings settings = const AppSettings();
@@ -50,8 +64,19 @@ class AppController extends ChangeNotifier {
   String? savedUsername;
   bool passwordRemembered = false;
 
+  /// Installed version, e.g. `1.1.0` and build `42`.
+  String? appVersion;
+  int? appBuild;
+
+  /// A newer release on GitHub, if there is one.
+  ReleaseInfo? availableUpdate;
+
+  /// Changes to show once after an update (empty when there's nothing new).
+  List<WhatsNewEntry> whatsNew = const [];
+
   TaSession? _session;
   GradesRepository? _repo;
+  DateTime? _lastUpdateCheck;
 
   bool get isDemo => settings.demoMode;
 
@@ -63,6 +88,8 @@ class AppController extends ChangeNotifier {
     settings = await settingsStore.load();
     savedUsername = await credentials.username();
     passwordRemembered = await credentials.hasPassword();
+    await _loadVersionAndWhatsNew();
+    unawaited(checkForUpdates(force: true));
 
     if (settings.demoMode) {
       snapshot = demoSnapshot();
@@ -247,6 +274,77 @@ class AppController extends ChangeNotifier {
         'dark' => ThemeMode.dark,
         _ => ThemeMode.system,
       };
+
+  // -------------------------------------------------------------------------
+  // App updates
+  // -------------------------------------------------------------------------
+
+  Future<void> _loadVersionAndWhatsNew() async {
+    final load = versionLoader;
+    if (load == null) return;
+    try {
+      final (v, b) = await load();
+      appVersion = v;
+      appBuild = b;
+    } catch (_) {
+      return;
+    }
+    // People who installed 1.0.0 (before versions were recorded) still have
+    // their data, so count them as upgrading from 1.0.0.
+    final hadApp = savedUsername != null || settings.demoMode || await snapshots.load() != null;
+    final last = settings.lastSeenVersion ?? (hadApp ? '1.0.0' : null);
+    final current = AppVersion.tryParse(appVersion);
+    final seen = AppVersion.tryParse(last);
+    if (current == null) return;
+    if (seen == null || !(current > seen)) {
+      // Fresh install (nothing to announce) or no newer version.
+      if (settings.lastSeenVersion != appVersion) {
+        await _setSettings(settings.copyWith(lastSeenVersion: appVersion));
+      }
+      return;
+    }
+    try {
+      final all = parseWhatsNew(await whatsNewLoader!());
+      whatsNew = entriesSince(all, last!, appVersion!);
+    } catch (_) {
+      whatsNew = const [];
+    }
+    if (whatsNew.isEmpty) await _setSettings(settings.copyWith(lastSeenVersion: appVersion));
+  }
+
+  /// The user has read the "What's new" summary.
+  Future<void> dismissWhatsNew() async {
+    whatsNew = const [];
+    await _setSettings(settings.copyWith(lastSeenVersion: appVersion));
+  }
+
+  /// Asks GitHub whether a newer build exists. Without [force], at most
+  /// every 6 hours (used when the app comes back to the foreground).
+  Future<void> checkForUpdates({bool force = false}) async {
+    final service = updates;
+    final build = appBuild;
+    if (service == null || build == null) return;
+    final now = DateTime.now();
+    if (!force && _lastUpdateCheck != null && now.difference(_lastUpdateCheck!) < const Duration(hours: 6)) {
+      return;
+    }
+    _lastUpdateCheck = now;
+    final latest = await service.latest();
+    final newer = latest != null && latest.build > build ? latest : null;
+    if (newer?.build != availableUpdate?.build) {
+      availableUpdate = newer;
+      notifyListeners();
+    }
+  }
+
+  /// Whether to pop up the update dialog (not after "Later" for this build).
+  bool get shouldPromptUpdate =>
+      availableUpdate != null && settings.dismissedUpdateBuild != availableUpdate!.build;
+
+  Future<void> postponeUpdate() async {
+    final u = availableUpdate;
+    if (u != null) await _setSettings(settings.copyWith(dismissedUpdateBuild: u.build));
+  }
 
   // -------------------------------------------------------------------------
   // Derived data for the UI

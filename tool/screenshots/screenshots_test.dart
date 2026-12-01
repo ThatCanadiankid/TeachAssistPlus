@@ -18,6 +18,7 @@ import 'package:teach_assist_plus/data/settings_store.dart';
 import 'package:teach_assist_plus/data/snapshot_store.dart';
 import 'package:teach_assist_plus/features/course_screen.dart';
 import 'package:teach_assist_plus/features/settings_screen.dart';
+import 'package:teach_assist_plus/update/updates.dart';
 
 Future<void> _loadFonts() async {
   final montserrat = FontLoader('Montserrat');
@@ -127,5 +128,27 @@ void main() {
     t.state<NavigatorState>(find.byType(Navigator).first)
         .push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen()));
     await _shot(t, '6_settings');
+  });
+
+  testWidgets('whats new', (t) async {
+    phone(t);
+    final c = _controller(signedIn: true);
+    c.whatsNew = parseWhatsNew(File('assets/whats_new.json').readAsStringSync()).take(1).toList();
+    await t.pumpWidget(TeachAssistPlusApp(controller: c));
+    await _shot(t, '7_whats_new');
+  });
+
+  testWidgets('update dialog', (t) async {
+    phone(t);
+    final c = _controller(signedIn: true);
+    c.appVersion = '1.1.0';
+    c.availableUpdate = ReleaseInfo(
+      version: '1.2.0',
+      build: 57,
+      notes: const ['Faster login', 'Fixed marks not refreshing after midnight'],
+      apkUrl: Uri.parse('https://example.invalid/app.apk'),
+    );
+    await t.pumpWidget(TeachAssistPlusApp(controller: c));
+    await _shot(t, '8_update_dialog');
   });
 }

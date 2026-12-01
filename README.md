@@ -21,18 +21,20 @@ An unofficial Android app that shows your **YRDSB TeachAssist** marks in a clean
 - **Stays logged in.** With "Remember me" on, the app logs back in when TeachAssist signs you out, which happens about daily.
 - **New-mark notifications.** It checks about every 2 hours, and only with "Remember me" on.
 - **Works offline.** Your last marks are cached on the phone.
+- **Update prompts.** When a new version is released you're offered the update, and after updating you see a short "What's new".
 - **Light and dark themes**, plus a **demo mode** with made-up data.
 
 ## Privacy
 
-- There is **no server**. The app talks directly to `ta.yrdsb.ca`, and nothing else.
+- There is **no server**. Your login and marks only go between your phone and `ta.yrdsb.ca`.
+- The app also asks GitHub's public API whether a newer release exists. Nothing about you is sent.
 - If you choose "Remember me", your password is stored **encrypted with a key in the Android Keystore**. Otherwise only your student number is kept, to prefill the login form.
 - **No analytics, no tracking, no ads.** Android backups are turned off, so nothing is copied off the device.
 - **Sign out** wipes your password, session and cached marks.
 
 ## Install
 
-Download the latest APK from **Releases**, or from the **Actions** tab (artifact `teach-assist-plus-apk`). Open it on your phone and allow "install unknown apps" when asked.
+Download `teach-assist-plus.apk` from the latest **Release**. Open it on your phone and allow "install unknown apps" when asked. After that, the app tells you when an update is out.
 
 > TeachAssist blocks many VPN and cloud IP addresses. If the app can't connect, turn off your VPN.
 
@@ -88,7 +90,12 @@ Each CI build otherwise gets a new throwaway debug key, so friends couldn't inst
 
 3. For local release builds, use `android/key.properties` instead (git-ignored). See `android/app/build.gradle.kts`.
 
-Pushing a tag like `v1.0.0` builds a signed APK and attaches it to a GitHub Release.
+### Branches and releases
+
+- Work happens on **`dev`**. Each push there runs analysis and tests, and builds an APK (Actions artifact). Nothing reaches users.
+- Every push to **`main`** also publishes a GitHub Release tagged `v<version>-<build>`. The build number is the CI run number. Installed apps see the release and offer the update.
+- Publishing **requires the signing secrets above**. Without them the release job fails on purpose, because an APK signed with a different key can't install over the app.
+- For each user-facing change, add an entry to **`assets/whats_new.json`** and bump `version:` in `pubspec.yaml`. That entry becomes the release notes and the in-app "What's new". A test fails if the pubspec version has no entry.
 
 ## Licence
 

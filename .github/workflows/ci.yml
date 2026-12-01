@@ -1,9 +1,11 @@
 name: CI
 
+# dev: analyze, test, build an APK artifact.
+# main: the same, then publish a GitHub Release. The app checks for that
+# release and prompts users to update.
 on:
   push:
-    branches: ['**']
-    tags: ['v*']
+    branches: [main, dev]
   pull_request:
   workflow_dispatch:
 
@@ -14,9 +16,12 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      signed: ${{ steps.meta.outputs.signed }}
     env:
-      # Optional release signing (see README). Without these the APK is
-      # signed with a throwaway debug key.
+      # Release signing (see README). Without a stable key, updates can't
+      # install over the previous version, so main refuses to publish.
       TAP_KEYSTORE_BASE64: ${{ secrets.TAP_KEYSTORE_BASE64 }}
       TAP_KEYSTORE_PASSWORD: ${{ secrets.TAP_KEYSTORE_PASSWORD }}
       TAP_KEY_ALIAS: ${{ secrets.TAP_KEY_ALIAS }}
@@ -45,32 +50,60 @@ jobs:
           echo "$TAP_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "TAP_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
+      # The workflow run number is the build number, so every build is newer
+      # than the last and the app can tell it apart.
       - name: Build APK
-        run: flutter build apk --release
+        run: flutter build apk --release --build-number=${{ github.run_number }}
 
-      - name: Rename APK
+      - name: Prepare APK and release notes
+        id: meta
         run: |
           VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
-          cp build/app/outputs/flutter-apk/app-release.apk "teach-assist-plus-$VERSION.apk"
-          echo "APK_NAME=teach-assist-plus-$VERSION.apk" >> "$GITHUB_ENV"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "signed=$([ -n "$TAP_KEYSTORE_BASE64" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          mkdir -p out
+          cp build/app/outputs/flutter-apk/app-release.apk out/teach-assist-plus.apk
+          python3 - "$VERSION" > out/release-notes.md <<'PY'
+          import json, sys
+          version = sys.argv[1]
+          entries = json.load(open("assets/whats_new.json"))
+          changes = next((e["changes"] for e in entries if e["version"] == version), None)
+          print("## What's new")
+          for c in changes or ["Bug fixes and improvements."]:
+              print(f"- {c}")
+          print()
+          print("Download `teach-assist-plus.apk` below and open it on your phone to install.")
+          PY
+          cat out/release-notes.md
 
       - uses: actions/upload-artifact@v7
         with:
           name: teach-assist-plus-apk
-          path: ${{ env.APK_NAME }}
+          path: out/
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - name: Require a release signing key
+        if: needs.build.outputs.signed != 'true'
+        run: |
+          echo "::error::No release signing key is configured (TAP_KEYSTORE_* secrets). Updates signed with a throwaway key can't install over the app, so nothing was published. See README > Release signing."
+          exit 1
+
       - uses: actions/download-artifact@v8
         with:
           name: teach-assist-plus-apk
+
       - uses: softprops/action-gh-release@v3
         with:
-          files: '*.apk'
-          generate_release_notes: true
+          tag_name: v${{ needs.build.outputs.version }}-${{ github.run_number }}
+          name: ${{ needs.build.outputs.version }} (build ${{ github.run_number }})
+          target_commitish: ${{ github.sha }}
+          body_path: release-notes.md
+          files: teach-assist-plus.apk
+          make_latest: 'true'

@@ -9,6 +9,7 @@ import '../ta/models.dart';
 import 'course_screen.dart';
 import 'login_screen.dart';
 import 'settings_screen.dart';
+import 'update_ui.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -88,6 +89,15 @@ class HomeScreen extends StatelessWidget {
 
   List<Widget> _banners(BuildContext context, AppController app) {
     final out = <Widget>[];
+    final update = app.availableUpdate;
+    if (update != null) {
+      out.add(_Banner(
+        icon: Icons.system_update_rounded,
+        message: 'Version ${update.version} is available.',
+        action: 'Update',
+        onAction: () => openUpdate(context, update),
+      ));
+    }
     if (app.isDemo) {
       out.add(_Banner(
         icon: Icons.visibility_outlined,

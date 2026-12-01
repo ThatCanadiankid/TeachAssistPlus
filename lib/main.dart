@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'app/app.dart';
@@ -7,6 +9,7 @@ import 'background/background.dart';
 import 'data/credential_store.dart';
 import 'data/settings_store.dart';
 import 'data/snapshot_store.dart';
+import 'update/updates.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -23,6 +26,12 @@ Future<void> main() async {
     snapshots: SnapshotStore(dir),
     settingsStore: SettingsStore(dir),
     scheduleBackground: scheduleBackground,
+    updates: UpdateService(),
+    versionLoader: () async {
+      final info = await PackageInfo.fromPlatform();
+      return (info.version, int.tryParse(info.buildNumber) ?? 0);
+    },
+    whatsNewLoader: () => rootBundle.loadString('assets/whats_new.json'),
   );
   runApp(TeachAssistPlusApp(controller: controller));
   await controller.init();

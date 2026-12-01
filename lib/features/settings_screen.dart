@@ -4,6 +4,7 @@ import '../app/app.dart';
 import '../app/theme.dart';
 import '../app/widgets.dart';
 import '../data/settings_store.dart';
+import 'update_ui.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -86,12 +87,38 @@ class SettingsScreen extends StatelessWidget {
           ]),
           _Section('About', [
             ListTile(
+              leading: const Icon(Icons.system_update_rounded),
+              title: Text(app.availableUpdate != null
+                  ? 'Update to ${app.availableUpdate!.version}'
+                  : 'Check for updates'),
+              subtitle: Text(app.appVersion == null
+                  ? 'Version unknown'
+                  : 'You have version ${app.appVersion} (build ${app.appBuild})'),
+              onTap: () async {
+                final pending = app.availableUpdate;
+                if (pending != null) return openUpdate(context, pending);
+                await app.checkForUpdates(force: true);
+                if (!context.mounted) return;
+                final found = app.availableUpdate;
+                if (found != null) {
+                  if (await showUpdateDialog(context, found, currentVersion: app.appVersion) &&
+                      context.mounted) {
+                    await openUpdate(context, found);
+                  }
+                } else {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text("You're on the latest version.")),
+                  );
+                }
+              },
+            ),
+            ListTile(
               leading: const Icon(Icons.info_outline_rounded),
               title: const Text('Teach Assist Plus'),
               subtitle: Text(
                 'Unofficial and open source (MIT). Not affiliated with YRDSB or the TeachAssist '
-                'Foundation. Your data only travels between this phone and TeachAssist: '
-                'there is no other server.',
+                'Foundation. Your login and marks only travel between this phone and TeachAssist. '
+                'The app also asks GitHub whether a new version exists; nothing about you is sent.',
                 style: TextStyle(color: colors.muted, fontSize: 12.5, height: 1.4),
               ),
             ),

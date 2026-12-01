@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../features/home_screen.dart';
 import '../features/login_screen.dart';
+import '../features/update_ui.dart';
 import 'app_controller.dart';
 import 'theme.dart';
 
@@ -40,7 +41,7 @@ class TeachAssistPlusApp extends StatelessWidget {
           home: switch (controller.auth) {
             AuthState.loading => const _Splash(),
             AuthState.signedOut => const LoginScreen(),
-            AuthState.signedIn => const HomeScreen(),
+            AuthState.signedIn => const UpdatePrompts(child: HomeScreen()),
           },
         ),
       ),

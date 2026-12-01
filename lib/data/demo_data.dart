@@ -9,6 +9,8 @@ const _t = Category(key: 'T', name: 'Thinking', color: 0xc0fea4, weight: 0.15);
 const _c = Category(key: 'C', name: 'Communication', color: 0xafafff, weight: 0.15);
 const _a = Category(key: 'A', name: 'Application', color: 0xffd490, weight: 0.2);
 const _f = Category(key: 'F', name: 'Final Culminating', color: 0xcccccc, weight: 0.3);
+const _f20 = Category(key: 'F', name: 'Final Culminating', color: 0xcccccc, weight: 0.2);
+const _p = Category(key: 'P', name: 'Attendance and Participation', color: 0xffdddd, weight: 0.1);
 
 CategoryMark _m(String key, double score, double outOf, [double? weight]) =>
     CategoryMark(
@@ -75,11 +77,12 @@ GradesSnapshot demoSnapshot([DateTime? now]) {
     ),
     '900003': CourseReport(
       courseCode: 'ENG4U1-2',
-      categories: const [_k, _t, _c, _a, _f],
+      categories: const [_k, _t, _c, _a, _f20, _p],
       generatedAt: fetched,
       assessments: [
         Assessment(name: 'Personal Essay', marks: [_m('T', 15, 20), _m('C', 16, 20)], feedback: 'Vivid voice; tighten your conclusion.'),
         Assessment(name: 'Hamlet Quiz', marks: [_m('K', 17, 20)]),
+        Assessment(name: 'Participation (Term 1)', marks: [_m('P', 9, 10)]),
         Assessment(name: 'Seminar Presentation', marks: [_m('C', 12, 15), _m('A', 11, 15)]),
         Assessment(name: 'ISU Proposal', marks: [_pending('A', 10)]),
       ],

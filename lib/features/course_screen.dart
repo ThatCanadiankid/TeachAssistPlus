@@ -5,6 +5,7 @@ import '../app/theme.dart';
 import '../app/widgets.dart';
 import '../ta/grade_math.dart';
 import '../ta/models.dart';
+import 'final_calculator_screen.dart';
 
 class CourseScreen extends StatefulWidget {
   const CourseScreen({super.key, required this.course});
@@ -86,6 +87,10 @@ class _CourseScreenState extends State<CourseScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (FinalCalculatorScreen.supports(report)) ...[
+                    _CalculatorButton(course: course, report: report!),
+                    const SizedBox(height: 16),
+                  ],
                   if (report == null)
                     const _NoReport()
                   else if (report.isOverallExpectations)
@@ -645,4 +650,42 @@ class _NoReport extends StatelessWidget {
           ],
         ),
       );
+}
+
+class _CalculatorButton extends StatelessWidget {
+  const _CalculatorButton({required this.course, required this.report});
+  final Course course;
+  final CourseReport report;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return SoftCard(
+      padding: const EdgeInsets.all(14),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => FinalCalculatorScreen(course: course, report: report)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: colors.softFill, borderRadius: BorderRadius.circular(14)),
+            child: const Icon(Icons.calculate_rounded, color: Palette.coral),
+          ),
+          const SizedBox(width: 14),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('What do I need on the final?', style: TextStyle(fontWeight: FontWeight.w700)),
+                SizedBox(height: 2),
+                Text('Pick a goal and see the mark you need', style: TextStyle(fontSize: 12.5)),
+              ],
+            ),
+          ),
+          Icon(Icons.chevron_right_rounded, color: colors.muted),
+        ],
+      ),
+    );
+  }
 }

@@ -137,3 +137,97 @@ String levelForPercent(double percent) {
   }
   return 'R';
 }
+
+// ---------------------------------------------------------------------------
+// "What do I need on the final?"
+// ---------------------------------------------------------------------------
+
+final _finalName = RegExp(r'final|exam|culminating', caseSensitive: false);
+final _participationName =
+    RegExp(r'participation|attendance|engagement|work habits', caseSensitive: false);
+
+/// One weighted category, as the final-mark calculator sees it.
+class CategoryOutlook {
+  const CategoryOutlook({
+    required this.category,
+    required this.average,
+    required this.isFinalCandidate,
+    required this.isParticipation,
+  });
+
+  final Category category;
+
+  /// Current average in percent, or null if nothing is marked yet.
+  final double? average;
+
+  /// Looks like a final exam / culminating category.
+  final bool isFinalCandidate;
+
+  /// Attendance / participation-style category.
+  final bool isParticipation;
+
+  String get key => category.key;
+  double get weight => category.weight ?? 0;
+  bool get isMarked => average != null;
+}
+
+/// The categories that carry weight in the course mark, with their current
+/// averages. Empty when TA didn't give category weights.
+List<CategoryOutlook> categoryOutlook(CourseReport report) => [
+      for (final c in report.categories)
+        if ((c.weight ?? 0) > 0)
+          CategoryOutlook(
+            category: c,
+            average: categoryAverage(report.assessments, c.key) ?? c.reportedAverage,
+            isFinalCandidate: c.key == 'F' || _finalName.hasMatch(c.name),
+            isParticipation: c.key == 'P' || _participationName.hasMatch(c.name),
+          ),
+    ];
+
+/// The categories to treat as "the final" by default: final-looking ones
+/// that haven't been marked yet.
+Set<String> defaultFinalKeys(List<CategoryOutlook> cats) => {
+      for (final c in cats)
+        if (c.isFinalCandidate && !c.isMarked) c.key,
+    };
+
+/// Predicts the course mark at the end of the course.
+///
+/// - Categories in [finalKeys] get [finalMark].
+/// - Other categories use [expected] (e.g. an estimate for participation)
+///   if given, else their current average.
+/// - Categories with neither are left out, as TA does.
+double? projectedCourseMark(
+  List<CategoryOutlook> cats, {
+  required Set<String> finalKeys,
+  required double finalMark,
+  Map<String, double> expected = const {},
+}) {
+  var sum = 0.0;
+  var weight = 0.0;
+  for (final c in cats) {
+    final value = finalKeys.contains(c.key) ? finalMark : (expected[c.key] ?? c.average);
+    if (value == null) continue;
+    sum += c.weight * value;
+    weight += c.weight;
+  }
+  return weight == 0 ? null : sum / weight;
+}
+
+/// Mark needed on the final (percent) to finish with [target]. Can be above
+/// 100 (not reachable) or below 0 (already guaranteed). Null when nothing is
+/// selected as the final.
+double? neededOnFinal(
+  List<CategoryOutlook> cats, {
+  required Set<String> finalKeys,
+  required double target,
+  Map<String, double> expected = const {},
+}) {
+  // The projected mark is linear in the final mark: m(f) = a + b·f.
+  final at0 = projectedCourseMark(cats, finalKeys: finalKeys, finalMark: 0, expected: expected);
+  final at100 = projectedCourseMark(cats, finalKeys: finalKeys, finalMark: 100, expected: expected);
+  if (at0 == null || at100 == null) return null;
+  final slope = (at100 - at0) / 100;
+  if (slope <= 0) return null;
+  return (target - at0) / slope;
+}

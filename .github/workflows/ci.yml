@@ -92,7 +92,7 @@ jobs:
       - name: Require a release signing key
         if: needs.build.outputs.signed != 'true'
         run: |
-          echo "::error::No release signing key is configured (TAP_KEYSTORE_* secrets). Updates signed with a throwaway key can't install over the app, so nothing was published. See README > Release signing."
+          echo "::error::No release signing key is configured (TAP_KEYSTORE_* secrets). Updates signed with a throwaway key can't install over the app, so nothing was published. See docs/DEVELOPMENT.md > Release signing."
           exit 1
 
       - uses: actions/download-artifact@v8

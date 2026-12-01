@@ -17,6 +17,7 @@ import 'package:teach_assist_plus/data/demo_data.dart';
 import 'package:teach_assist_plus/data/settings_store.dart';
 import 'package:teach_assist_plus/data/snapshot_store.dart';
 import 'package:teach_assist_plus/features/course_screen.dart';
+import 'package:teach_assist_plus/features/final_calculator_screen.dart';
 import 'package:teach_assist_plus/features/settings_screen.dart';
 import 'package:teach_assist_plus/update/updates.dart';
 
@@ -150,5 +151,31 @@ void main() {
     );
     await t.pumpWidget(TeachAssistPlusApp(controller: c));
     await _shot(t, '8_update_dialog');
+  });
+
+  for (final scroll in [false, true]) {
+    testWidgets('final calculator ${scroll ? 'scrolled' : ''}', (t) async {
+      phone(t);
+      final c = _controller(signedIn: true);
+      await t.pumpWidget(TeachAssistPlusApp(controller: c));
+      await t.pumpAndSettle();
+      final eng = c.snapshot!.home.courses.firstWhere((x) => x.code.startsWith('ENG'));
+      t.state<NavigatorState>(find.byType(Navigator).first).push(MaterialPageRoute<void>(
+          builder: (_) => FinalCalculatorScreen(course: eng, report: c.reportFor(eng)!)));
+      await t.pumpAndSettle();
+      if (scroll) await t.drag(find.byType(ListView).last, const Offset(0, -900));
+      await _shot(t, scroll ? '10_calculator_scrolled' : '9_calculator');
+    });
+  }
+
+  testWidgets('course with calculator button', (t) async {
+    phone(t);
+    final c = _controller(signedIn: true);
+    await t.pumpWidget(TeachAssistPlusApp(controller: c));
+    await t.pumpAndSettle();
+    final eng = c.snapshot!.home.courses.firstWhere((x) => x.code.startsWith('ENG'));
+    t.state<NavigatorState>(find.byType(Navigator).first)
+        .push(MaterialPageRoute<void>(builder: (_) => CourseScreen(course: eng)));
+    await _shot(t, '11_course_with_calculator');
   });
 }

@@ -62,13 +62,22 @@ class Course {
     return i > 0 ? code.substring(0, i) : code;
   }
 
-  /// Lunch, spares and other timetable fillers that are not real courses.
+  /// Lunch, spares (e.g. `SHAL1`) and other timetable fillers that are not
+  /// real courses.
+  ///
+  /// Real Ontario course codes are three letters, a grade digit (1-4, or O
+  /// for open/ESL) and a pathway letter: `MHF4U`, `CLN4U`, `ESLAO`. Anything
+  /// else with no mark attached is a timetable filler.
   bool get isPlaceholder {
+    if (hasReport || currentMark != null || midtermMark != null || finalMark != null) {
+      return false;
+    }
     final c = baseCode.toUpperCase();
-    return c.startsWith('LUNCH') ||
-        c.startsWith('NOCOURSE') ||
-        c.startsWith('SPARE') ||
-        c.startsWith('STUDY');
+    const fillers = ['LUNCH', 'NOCOURSE', 'SPARE', 'STUDY', 'SHAL'];
+    if (fillers.any(c.startsWith)) return true;
+    final realCourse = RegExp(r'^[A-Z]{3}[1-4O][A-Z]').hasMatch(c) ||
+        RegExp(r'^(ESL|ELD)[A-E]O').hasMatch(c);
+    return !realCourse;
   }
 
   /// A stable key for caching and history: subject id when known, else code.

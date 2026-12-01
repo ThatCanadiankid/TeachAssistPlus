@@ -86,7 +86,9 @@ void main() {
       expect(shal.room, 'CAF');
       expect(shal.hasReport, isFalse);
       expect(shal.currentMark, isNull);
+      expect(shal.isPlaceholder, isTrue); // spare period
       expect(home.courses[2].isPlaceholder, isTrue); // LUNCH
+      expect(home.courses[9].isPlaceholder, isFalse); // CLN4U1: real course, no name yet
       expect(home.courses[8].isPlaceholder, isTrue); // NOCOURSE
       expect(home.courses[5].isPlaceholder, isFalse);
       expect(home.courses[5].startDate, DateTime(2027, 2, 3));

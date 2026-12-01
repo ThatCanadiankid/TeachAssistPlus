@@ -29,7 +29,9 @@ val hasReleaseKey = releaseStoreFile != null && file(releaseStoreFile).exists()
 
 android {
     namespace = "io.github.thatcanadiankid.teach_assist_plus"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications (and androidx.core 1.19) need API 37 to compile
+    // against. This doesn't change which phones can install the app (minSdk).
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

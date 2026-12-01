@@ -50,3 +50,4 @@ app.*.map.json
 # Rendered previews (regenerate with the tools in tool/)
 /tool/screenshots/out/
 /tool/icon/out/
+/dist/

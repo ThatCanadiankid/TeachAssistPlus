@@ -57,6 +57,8 @@ class ReleaseInfo {
     required this.notes,
     required this.apkUrl,
     this.pageUrl,
+    this.sha256,
+    this.size,
   });
 
   final String version;
@@ -66,6 +68,13 @@ class ReleaseInfo {
   final List<String> notes;
   final Uri apkUrl;
   final Uri? pageUrl;
+
+  /// Hex SHA-256 of the APK as published by GitHub, used to check the
+  /// download before installing it.
+  final String? sha256;
+
+  /// APK size in bytes, for download progress.
+  final int? size;
 }
 
 final _tagRe = RegExp(r'^v?(\d+\.\d+(?:\.\d+)?)-(\d+)$');
@@ -79,11 +88,16 @@ ReleaseInfo? parseRelease(Map<String, Object?> json) {
   if (json['draft'] == true || json['prerelease'] == true) return null;
 
   Uri? apk;
+  String? sha;
+  int? size;
   for (final a in (json['assets'] as List?) ?? const []) {
     final asset = (a as Map).cast<String, Object?>();
     final name = asset['name'] as String? ?? '';
     if (name.endsWith('.apk')) {
       apk = Uri.tryParse(asset['browser_download_url'] as String? ?? '');
+      final digest = asset['digest'] as String? ?? '';
+      if (digest.startsWith('sha256:')) sha = digest.substring(7).toLowerCase();
+      size = (asset['size'] as num?)?.toInt();
       break;
     }
   }
@@ -95,6 +109,8 @@ ReleaseInfo? parseRelease(Map<String, Object?> json) {
     notes: bulletLines(json['body'] as String? ?? ''),
     apkUrl: apk,
     pageUrl: Uri.tryParse(json['html_url'] as String? ?? ''),
+    sha256: sha,
+    size: size,
   );
 }
 

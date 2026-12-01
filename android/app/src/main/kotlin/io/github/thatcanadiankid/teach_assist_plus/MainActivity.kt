@@ -1,5 +1,67 @@
 package io.github.thatcanadiankid.teach_assist_plus
 
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
-class MainActivity : FlutterActivity()
+class MainActivity : FlutterActivity() {
+    private var channel: MethodChannel? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "teachassistplus/updater")
+        channel = ch
+        ch.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "canInstall" -> result.success(SelfUpdater.canInstall(this))
+                "openInstallSettings" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        startActivity(
+                            Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+                        )
+                    }
+                    result.success(null)
+                }
+                "install" -> {
+                    val path = call.argument<String>("path")
+                    if (path == null) {
+                        result.error("bad_args", "Missing APK path", null)
+                        return@setMethodCallHandler
+                    }
+                    // Copying ~50 MB into the installer session: keep it off the UI thread.
+                    Thread {
+                        val error = try {
+                            SelfUpdater.install(this, File(path))
+                            null
+                        } catch (e: Exception) {
+                            e.message ?: e.toString()
+                        }
+                        Handler(Looper.getMainLooper()).post {
+                            if (error == null) result.success(null) else result.error("install_failed", error, null)
+                        }
+                    }.start()
+                }
+                else -> result.notImplemented()
+            }
+        }
+        // Results of an install (failed, cancelled...) are forwarded to Dart.
+        InstallResultReceiver.listener = { status, message ->
+            Handler(Looper.getMainLooper()).post {
+                channel?.invokeMethod("onInstallStatus", mapOf("status" to status, "message" to message))
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        InstallResultReceiver.listener = null
+        channel = null
+        super.onDestroy()
+    }
+}

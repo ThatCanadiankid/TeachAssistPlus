@@ -26,7 +26,7 @@ An unofficial Android app that shows your **YRDSB TeachAssist** marks in a clean
 - **New-mark notifications.** It checks about every 2 hours, and only with "Remember me" on.
 - **Works offline.** Your last marks are cached on the phone.
 - **Final mark calculator.** Pick a goal and see what you need on the final, with an adjustable estimate for participation where a course grades it.
-- **Update prompts.** When a new version is released you're offered the update, and after updating you see a short "What's new".
+- **One-tap updates.** When a new version is released, the app downloads and installs it for you, then shows a short "What's new".
 - **Light and dark themes**, plus a **demo mode** with made-up data.
 
 ## Privacy

@@ -4,6 +4,7 @@
 //   flutter test tool/screenshots/screenshots_test.dart --update-goldens
 //
 // Images land in tool/screenshots/out/ (git-ignored).
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -19,6 +20,8 @@ import 'package:teach_assist_plus/data/snapshot_store.dart';
 import 'package:teach_assist_plus/features/course_screen.dart';
 import 'package:teach_assist_plus/features/final_calculator_screen.dart';
 import 'package:teach_assist_plus/features/settings_screen.dart';
+import 'package:teach_assist_plus/update/installer.dart';
+import 'package:teach_assist_plus/features/update_ui.dart';
 import 'package:teach_assist_plus/update/updates.dart';
 
 Future<void> _loadFonts() async {
@@ -54,7 +57,7 @@ AppController _controller({required bool signedIn, String theme = 'light'}) {
 
 Future<void> _shot(WidgetTester tester, String name) async {
   try {
-    await tester.pumpAndSettle();
+    await tester.pumpAndSettle(const Duration(milliseconds: 100), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 2)).catchError((_) => 0);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/$name.png'));
   } finally {
     debugDisableShadows = true;
@@ -178,4 +181,37 @@ void main() {
         .push(MaterialPageRoute<void>(builder: (_) => CourseScreen(course: eng)));
     await _shot(t, '11_course_with_calculator');
   });
+
+  for (final mode in ['permission', 'downloading', 'error']) {
+    testWidgets('update sheet $mode', (t) async {
+      phone(t);
+      final c = _controller(signedIn: true);
+      await t.pumpWidget(TeachAssistPlusApp(controller: c));
+      await t.pumpAndSettle();
+      final ctx = t.element(find.byType(ListView).first);
+      final release = ReleaseInfo(
+        version: '1.3.0', build: 70, notes: const [], size: 54633636,
+        apkUrl: Uri.parse('https://example.invalid/app.apk'));
+      showModalBottomSheet<void>(
+        context: ctx,
+        builder: (_) => UpdateSheet(
+            release: release, installer: _FakeInstaller(mode), downloadDir: () async => Directory.systemTemp),
+      );
+      await t.pump(const Duration(milliseconds: 600));
+      await _shot(t, 'update_sheet_$mode');
+    });
+  }
+}
+
+class _FakeInstaller extends UpdateInstaller {
+  _FakeInstaller(this.mode);
+  final String mode;
+  @override
+  Future<bool> canInstall() async => mode != 'permission';
+  @override
+  Future<File> download(ReleaseInfo release, Directory dir, {void Function(double?)? onProgress}) async {
+    if (mode == 'error') throw const UpdateException("Couldn't download the update. Check your connection.");
+    onProgress?.call(0.42);
+    return Completer<File>().future; // stays "downloading"
+  }
 }

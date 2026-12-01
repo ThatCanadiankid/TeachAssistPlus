@@ -93,6 +93,7 @@ class AppController extends ChangeNotifier {
 
     if (settings.demoMode) {
       snapshot = demoSnapshot();
+      history = demoHistory(snapshot!);
       auth = AuthState.signedIn;
       notifyListeners();
       return;
@@ -164,6 +165,7 @@ class AppController extends ChangeNotifier {
   Future<void> startDemo() async {
     await _setSettings(settings.copyWith(demoMode: true));
     snapshot = demoSnapshot();
+      history = demoHistory(snapshot!);
     history = const {};
     auth = AuthState.signedIn;
     notifyListeners();
@@ -194,6 +196,7 @@ class AppController extends ChangeNotifier {
   Future<void> refresh() async {
     if (settings.demoMode) {
       snapshot = demoSnapshot();
+      history = demoHistory(snapshot!);
       notifyListeners();
       return;
     }

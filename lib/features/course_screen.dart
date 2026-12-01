@@ -6,6 +6,7 @@ import '../app/widgets.dart';
 import '../ta/grade_math.dart';
 import '../ta/models.dart';
 import 'final_calculator_screen.dart';
+import 'history_screens.dart';
 
 class CourseScreen extends StatefulWidget {
   const CourseScreen({super.key, required this.course});
@@ -212,6 +213,21 @@ class _HeaderCard extends StatelessWidget {
                 ),
               ],
             ],
+          ),
+        ),
+        Positioned(
+          top: 12,
+          right: 12,
+          child: IconButton.filledTonal(
+            tooltip: 'Mark history',
+            style: IconButton.styleFrom(
+              backgroundColor: colors.softFill,
+              foregroundColor: Palette.coral,
+            ),
+            icon: const Icon(Icons.insights_rounded),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => CourseHistoryScreen(course: course)),
+            ),
           ),
         ),
         Positioned(

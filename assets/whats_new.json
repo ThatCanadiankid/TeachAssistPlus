@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.3.0",
+    "date": "2026-12-01",
+    "changes": [
+      "Tap your average to see how it has changed over time.",
+      "In a course, tap the chart button on its main card to see your mark history, either over time or assessment by assessment.",
+      "TeachAssist doesn't keep dates, so the app now records your marks whenever they change. The longer you use it, the more history you'll see."
+    ]
+  },
+  {
     "version": "1.2.0",
     "date": "2026-12-01",
     "changes": [

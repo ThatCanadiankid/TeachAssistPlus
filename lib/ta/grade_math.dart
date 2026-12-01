@@ -231,3 +231,22 @@ double? neededOnFinal(
   if (slope <= 0) return null;
   return (target - at0) / slope;
 }
+
+// ---------------------------------------------------------------------------
+// Mark progression
+// ---------------------------------------------------------------------------
+
+/// The course mark after each marked assessment, in the order TeachAssist
+/// lists them (the order they were entered). TeachAssist gives no dates, so
+/// this is a sequence, not a timeline. Empty for reports without weights.
+List<(Assessment, double)> markAfterEachAssessment(CourseReport report) {
+  final out = <(Assessment, double)>[];
+  final seen = <Assessment>[];
+  for (final a in report.assessments) {
+    seen.add(a);
+    if (a.isPending || !a.marks.any((m) => m.countsTowardMark)) continue;
+    final mark = courseMark(report.categories, seen);
+    if (mark != null) out.add((a, mark));
+  }
+  return out;
+}

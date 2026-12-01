@@ -7,6 +7,7 @@ import '../app/widgets.dart';
 import '../ta/grade_math.dart';
 import '../ta/models.dart';
 import 'course_screen.dart';
+import 'history_screens.dart';
 import 'login_screen.dart';
 import 'settings_screen.dart';
 import 'update_ui.dart';
@@ -193,6 +194,9 @@ class _AverageCard extends StatelessWidget {
       child: SoftCard(
         color: colors.strong,
         padding: EdgeInsets.zero,
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const AverageHistoryScreen()),
+        ),
         child: Stack(
           children: [
             const Positioned.fill(child: Blobs(style: BlobStyle.card, seed: 1)),
@@ -204,8 +208,14 @@ class _AverageCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Average this semester',
-                            style: TextStyle(color: onStrong.withValues(alpha: 0.7), fontSize: 13)),
+                        Row(
+                          children: [
+                            Text('Average this semester',
+                                style: TextStyle(color: onStrong.withValues(alpha: 0.7), fontSize: 13)),
+                            const SizedBox(width: 6),
+                            Icon(Icons.show_chart_rounded, size: 16, color: onStrong.withValues(alpha: 0.7)),
+                          ],
+                        ),
                         const SizedBox(height: 6),
                         Text(
                           avg == null ? '—' : formatPercent(avg),

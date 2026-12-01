@@ -19,6 +19,7 @@ import 'package:teach_assist_plus/data/settings_store.dart';
 import 'package:teach_assist_plus/data/snapshot_store.dart';
 import 'package:teach_assist_plus/features/course_screen.dart';
 import 'package:teach_assist_plus/features/final_calculator_screen.dart';
+import 'package:teach_assist_plus/features/history_screens.dart';
 import 'package:teach_assist_plus/features/settings_screen.dart';
 import 'package:teach_assist_plus/update/installer.dart';
 import 'package:teach_assist_plus/features/update_ui.dart';
@@ -49,6 +50,7 @@ AppController _controller({required bool signedIn, String theme = 'light'}) {
   c.settings = AppSettings(demoMode: signedIn, themeMode: theme);
   if (signedIn) {
     c.snapshot = demoSnapshot(DateTime(2026, 12, 1, 9, 30));
+    c.history = demoHistory(c.snapshot!);
     c.savedUsername = '000000000';
   }
   c.auth = signedIn ? AuthState.signedIn : AuthState.signedOut;
@@ -199,6 +201,31 @@ void main() {
       );
       await t.pump(const Duration(milliseconds: 600));
       await _shot(t, 'update_sheet_$mode');
+    });
+  }
+
+  testWidgets('average history', (t) async {
+    phone(t);
+    final c = _controller(signedIn: true);
+    await t.pumpWidget(TeachAssistPlusApp(controller: c));
+    await t.pumpAndSettle();
+    t.state<NavigatorState>(find.byType(Navigator).first)
+        .push(MaterialPageRoute<void>(builder: (_) => const AverageHistoryScreen()));
+    await _shot(t, 'h1_average_history');
+  });
+
+  for (final overTime in [false, true]) {
+    testWidgets('course history ${overTime ? 'time' : 'assessments'}', (t) async {
+      phone(t);
+      final c = _controller(signedIn: true);
+      await t.pumpWidget(TeachAssistPlusApp(controller: c));
+      await t.pumpAndSettle();
+      final mhf = c.snapshot!.home.courses.first;
+      t.state<NavigatorState>(find.byType(Navigator).first)
+          .push(MaterialPageRoute<void>(builder: (_) => CourseHistoryScreen(course: mhf)));
+      await t.pumpAndSettle();
+      await t.tap(find.text(overTime ? 'Over time' : 'By assessment').first);
+      await _shot(t, overTime ? 'h3_course_history_time' : 'h2_course_history_assessments');
     });
   }
 }

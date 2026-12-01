@@ -1,0 +1,192 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../app/app.dart';
+import '../app/theme.dart';
+import '../app/widgets.dart';
+import '../data/settings_store.dart';
+
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final s = app.settings;
+    final colors = AppColors.of(context);
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+        children: [
+          _Section('Account', [
+            ListTile(
+              leading: const Icon(Icons.badge_outlined),
+              title: Text(app.isDemo ? 'Demo account' : (app.savedUsername ?? 'Not signed in')),
+              subtitle: Text(app.isDemo
+                  ? 'Made-up marks'
+                  : app.passwordRemembered
+                      ? 'Password saved (encrypted) on this phone'
+                      : 'Password not saved: you\'ll log in when TeachAssist signs you out'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.logout_rounded, color: Palette.coral),
+              title: Text(app.isDemo ? 'Leave demo' : 'Sign out',
+                  style: const TextStyle(color: Palette.coral, fontWeight: FontWeight.w600)),
+              subtitle: app.isDemo ? null : const Text('Removes your password, session and saved marks from this phone'),
+              onTap: () async {
+                final ok = app.isDemo || await _confirmSignOut(context);
+                if (!ok || !context.mounted) return;
+                Navigator.of(context).popUntil((r) => r.isFirst);
+                await app.signOut();
+              },
+            ),
+          ]),
+          _Section('Notifications', [
+            SwitchListTile(
+              secondary: const Icon(Icons.notifications_active_outlined),
+              title: const Text('Tell me about new marks'),
+              subtitle: Text(app.passwordRemembered
+                  ? 'Checks TeachAssist about every 2 hours'
+                  : 'Needs "Remember me" so the app can log in by itself'),
+              value: s.notifyNewMarks && app.passwordRemembered,
+              onChanged: app.passwordRemembered && !app.isDemo
+                  ? (v) => app.updateSettings(s.copyWith(notifyNewMarks: v))
+                  : null,
+            ),
+          ]),
+          _Section('Appearance', [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'system', label: Text('System'), icon: Icon(Icons.brightness_auto_outlined)),
+                  ButtonSegment(value: 'light', label: Text('Light'), icon: Icon(Icons.light_mode_outlined)),
+                  ButtonSegment(value: 'dark', label: Text('Dark'), icon: Icon(Icons.dark_mode_outlined)),
+                ],
+                selected: {s.themeMode},
+                showSelectedIcon: false,
+                onSelectionChanged: (v) => app.updateSettings(s.copyWith(themeMode: v.first)),
+              ),
+            ),
+            SwitchListTile(
+              secondary: const Icon(Icons.restaurant_outlined),
+              title: const Text('Hide lunch and spares'),
+              value: s.hidePlaceholders,
+              onChanged: (v) => app.updateSettings(s.copyWith(hidePlaceholders: v)),
+            ),
+          ]),
+          _Section('Advanced', [
+            ListTile(
+              leading: const Icon(Icons.dns_outlined),
+              title: const Text('TeachAssist server'),
+              subtitle: Text(s.serverUrl),
+              onTap: () => _editServer(context, s),
+            ),
+          ]),
+          _Section('About', [
+            ListTile(
+              leading: const Icon(Icons.info_outline_rounded),
+              title: const Text('Teach Assist Plus'),
+              subtitle: Text(
+                'Unofficial and open source (MIT). Not affiliated with YRDSB or the TeachAssist '
+                'Foundation. Your data only travels between this phone and TeachAssist: '
+                'there is no other server.',
+                style: TextStyle(color: colors.muted, fontSize: 12.5, height: 1.4),
+              ),
+            ),
+          ]),
+        ],
+      ),
+    );
+  }
+
+  Future<bool> _confirmSignOut(BuildContext context) async {
+    return await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Sign out?'),
+            content: const Text('Your password, session and saved marks will be removed from this phone.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+              TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Sign out')),
+            ],
+          ),
+        ) ??
+        false;
+  }
+
+  Future<void> _editServer(BuildContext context, AppSettings s) async {
+    final controller = TextEditingController(text: s.serverUrl);
+    String? error;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: const Text('TeachAssist server'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Only change this if your board uses a different TeachAssist address.',
+                  style: TextStyle(fontSize: 13)),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                keyboardType: TextInputType.url,
+                decoration: InputDecoration(labelText: 'Address', errorText: error),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, AppSettings.defaultServerUrl),
+              child: const Text('Reset'),
+            ),
+            TextButton(
+              onPressed: () {
+                final v = AppSettings.normaliseServerUrl(controller.text);
+                if (v == null) {
+                  setState(() => error = 'Enter an https:// address');
+                } else {
+                  Navigator.pop(ctx, v);
+                }
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result != null && context.mounted) {
+      await AppScope.read(context).updateSettings(s.copyWith(serverUrl: result));
+    }
+  }
+}
+
+class _Section extends StatelessWidget {
+  const _Section(this.title, this.children);
+  final String title;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 6, bottom: 8),
+              child: Text(title.toUpperCase(),
+                  style: TextStyle(
+                    color: AppColors.of(context).muted,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.1,
+                  )),
+            ),
+            SoftCard(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(children: children)),
+          ],
+        ),
+      );
+}

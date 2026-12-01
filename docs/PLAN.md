@@ -130,12 +130,12 @@ lib/
 
 | # | Milestone | Status |
 |---|---|---|
-| M0 | Scaffold, lints, CI (analyze, test, build APK) | in progress |
-| M1 | TA layer + fixtures + tests | in progress |
-| M2 | Login, secure storage, course list, silent re-login, cache | in progress |
-| M3 | Course detail: categories, weights, assessments, feedback, levels toggle | in progress |
-| M4 | Background refresh (2 h) + "new mark" notifications | in progress |
-| M5 | Release signing (stable key in GitHub secrets), GitHub Release with APK | todo |
+| M0 | Scaffold, lints, CI (analyze, test, build APK) | done; CI to be confirmed on first run |
+| M1 | TA layer + fixtures + tests | done |
+| M2 | Login, secure storage, course list, silent re-login, cache | done; needs testing on a real device against live TA |
+| M3 | Course detail: categories, weights, assessments, feedback, levels toggle | done; same caveat |
+| M4 | Background refresh (2 h) + "new mark" notifications | done; same caveat |
+| M5 | Release signing (stable key in GitHub secrets), GitHub Release with APK | wired up; the user needs to add the secrets |
 | M6 | What-if calculator, trends, widget | later |
 
 ---

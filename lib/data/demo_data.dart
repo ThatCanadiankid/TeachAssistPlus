@@ -1,6 +1,7 @@
 /// Made-up data for the offline demo account (and for UI previews).
 library;
 
+import '../ta/grade_math.dart';
 import '../ta/models.dart';
 
 const _k = Category(key: 'K', name: 'Knowledge/Understanding', color: 0xffffaa, weight: 0.2);
@@ -41,21 +42,10 @@ Course _course(String code, String name, String block, String room, double? mark
 
 GradesSnapshot demoSnapshot([DateTime? now]) {
   final fetched = now ?? DateTime.now();
-  final courses = [
-    _course('MHF4U1-3', 'Advanced Functions', 'P1', '353', 86.2, midterm: 81, id: 1),
-    _course('SPH4U1-1', 'Physics', 'P2', '210', 91.4, midterm: 89, id: 2),
-    _course('LUNCH-1', '', 'P3', 'Cafe', null),
-    _course('ENG4U1-2', 'English', 'P4', '333', 78.9, midterm: 82, id: 3),
-    _course('SCH4U1-1', 'Chemistry', 'P5', '214', null, markText: 'Level 4-', id: 4),
-    _course('CHY4U1-1', 'World History: The West and the World', 'P1', '315', null, sem2: true),
-    _course('HZT4U1-1', 'Philosophy: Questions and Theories', 'P2', '323', null, sem2: true),
-  ];
-
   final reports = <String, CourseReport>{
     '900001': CourseReport(
       courseCode: 'MHF4U1-3',
       categories: const [_k, _t, _c, _a, _f],
-      reportedMark: 86.2,
       generatedAt: fetched,
       assessments: [
         Assessment(name: 'U1 Quiz - Polynomial Functions', marks: [_m('K', 9.5, 11), _m('T', 3, 3), _m('A', 9, 10)]),
@@ -75,7 +65,6 @@ GradesSnapshot demoSnapshot([DateTime? now]) {
     '900002': CourseReport(
       courseCode: 'SPH4U1-1',
       categories: const [_k, _t, _c, _a, _f],
-      reportedMark: 91.4,
       generatedAt: fetched,
       assessments: [
         Assessment(name: 'Kinematics Lab', marks: [_m('T', 18, 20), _m('C', 9, 10)], feedback: 'Excellent error analysis!'),
@@ -87,7 +76,6 @@ GradesSnapshot demoSnapshot([DateTime? now]) {
     '900003': CourseReport(
       courseCode: 'ENG4U1-2',
       categories: const [_k, _t, _c, _a, _f],
-      reportedMark: 78.9,
       generatedAt: fetched,
       assessments: [
         Assessment(name: 'Personal Essay', marks: [_m('T', 15, 20), _m('C', 16, 20)], feedback: 'Vivid voice; tighten your conclusion.'),
@@ -108,6 +96,18 @@ GradesSnapshot demoSnapshot([DateTime? now]) {
       ],
     ),
   };
+
+  double? m(String id) => courseMark(reports[id]!.categories, reports[id]!.assessments);
+
+  final courses = [
+    _course('MHF4U1-3', 'Advanced Functions', 'P1', '353', m('900001'), midterm: 81, id: 1),
+    _course('SPH4U1-1', 'Physics', 'P2', '210', m('900002'), midterm: 89, id: 2),
+    _course('LUNCH-1', '', 'P3', 'Cafe', null),
+    _course('ENG4U1-2', 'English', 'P4', '333', m('900003'), midterm: 82, id: 3),
+    _course('SCH4U1-1', 'Chemistry', 'P5', '214', null, markText: 'Level 4-', id: 4),
+    _course('CHY4U1-1', 'World History: The West and the World', 'P1', '315', null, sem2: true),
+    _course('HZT4U1-1', 'Philosophy: Questions and Theories', 'P2', '323', null, sem2: true),
+  ];
 
   return GradesSnapshot(
     fetchedAt: fetched,

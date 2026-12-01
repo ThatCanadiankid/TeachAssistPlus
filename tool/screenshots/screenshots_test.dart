@@ -1,0 +1,131 @@
+// Renders the main screens with demo data to PNGs, for reviewing the UI
+// without a device:
+//
+//   flutter test tool/screenshots/screenshots_test.dart --update-goldens
+//
+// Images land in tool/screenshots/out/ (git-ignored).
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:teach_assist_plus/app/app.dart';
+import 'package:teach_assist_plus/app/app_controller.dart';
+import 'package:teach_assist_plus/data/credential_store.dart';
+import 'package:teach_assist_plus/data/demo_data.dart';
+import 'package:teach_assist_plus/data/settings_store.dart';
+import 'package:teach_assist_plus/data/snapshot_store.dart';
+import 'package:teach_assist_plus/features/course_screen.dart';
+import 'package:teach_assist_plus/features/settings_screen.dart';
+
+Future<void> _loadFonts() async {
+  final montserrat = FontLoader('Montserrat');
+  for (final w in [400, 500, 600, 700, 800]) {
+    montserrat.addFont(rootBundle.load('assets/fonts/Montserrat-$w.ttf'));
+  }
+  await montserrat.load();
+  final sdk = Platform.environment['FLUTTER_ROOT'] ?? '/home/user/sdk/flutter';
+  final iconFile = File('$sdk/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
+  final icons = FontLoader('MaterialIcons')
+    ..addFont(Future.value(ByteData.sublistView(iconFile.readAsBytesSync())));
+  await icons.load();
+}
+
+AppController _controller({required bool signedIn, String theme = 'light'}) {
+  // ignore: invalid_use_of_visible_for_testing_member
+  FlutterSecureStorage.setMockInitialValues({});
+  final dir = Directory.systemTemp.createTempSync('shots');
+  final c = AppController(
+    credentials: CredentialStore(),
+    snapshots: SnapshotStore(dir),
+    settingsStore: SettingsStore(dir),
+  );
+  c.settings = AppSettings(demoMode: signedIn, themeMode: theme);
+  if (signedIn) {
+    c.snapshot = demoSnapshot(DateTime(2026, 12, 1, 9, 30));
+    c.savedUsername = '000000000';
+  }
+  c.auth = signedIn ? AuthState.signedIn : AuthState.signedOut;
+  return c;
+}
+
+Future<void> _shot(WidgetTester tester, String name) async {
+  try {
+    await tester.pumpAndSettle();
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/$name.png'));
+  } finally {
+    debugDisableShadows = true;
+  }
+}
+
+void main() {
+  setUpAll(_loadFonts);
+
+  // Pixel-7-ish phone: 412 x 915 dp at 2x.
+  void phone(WidgetTester t) {
+    t.view.physicalSize = const Size(824, 1830);
+    t.view.devicePixelRatio = 2;
+    // flutter_test draws shadows as solid shapes by default; show real ones.
+    // (_shot puts the flag back before the test ends.)
+    debugDisableShadows = false;
+  }
+
+  testWidgets('login', (t) async {
+    phone(t);
+    await t.pumpWidget(TeachAssistPlusApp(controller: _controller(signedIn: false)));
+    await _shot(t, '1_login');
+  });
+
+  for (final theme in ['light', 'dark']) {
+    testWidgets('home $theme', (t) async {
+      phone(t);
+      await t.pumpWidget(TeachAssistPlusApp(controller: _controller(signedIn: true, theme: theme)));
+      await _shot(t, '2_home_$theme');
+    });
+
+    testWidgets('course $theme', (t) async {
+      phone(t);
+      final c = _controller(signedIn: true, theme: theme);
+      await t.pumpWidget(TeachAssistPlusApp(controller: c));
+      await t.pumpAndSettle();
+      final nav = t.state<NavigatorState>(find.byType(Navigator).first);
+      nav.push(MaterialPageRoute<void>(
+          builder: (_) => CourseScreen(course: c.snapshot!.home.courses.first)));
+      await _shot(t, '3_course_$theme');
+    });
+  }
+
+  testWidgets('course scrolled', (t) async {
+    phone(t);
+    final c = _controller(signedIn: true);
+    await t.pumpWidget(TeachAssistPlusApp(controller: c));
+    await t.pumpAndSettle();
+    t.state<NavigatorState>(find.byType(Navigator).first).push(MaterialPageRoute<void>(
+        builder: (_) => CourseScreen(course: c.snapshot!.home.courses.first)));
+    await t.pumpAndSettle();
+    await t.drag(find.byType(ListView).last, const Offset(0, -700));
+    await _shot(t, '4_course_scrolled');
+  });
+
+  testWidgets('level course', (t) async {
+    phone(t);
+    final c = _controller(signedIn: true);
+    await t.pumpWidget(TeachAssistPlusApp(controller: c));
+    await t.pumpAndSettle();
+    final chem = c.snapshot!.home.courses.firstWhere((x) => x.code.startsWith('SCH'));
+    t.state<NavigatorState>(find.byType(Navigator).first)
+        .push(MaterialPageRoute<void>(builder: (_) => CourseScreen(course: chem)));
+    await _shot(t, '5_level_course');
+  });
+
+  testWidgets('settings', (t) async {
+    phone(t);
+    final c = _controller(signedIn: true);
+    await t.pumpWidget(TeachAssistPlusApp(controller: c));
+    await t.pumpAndSettle();
+    t.state<NavigatorState>(find.byType(Navigator).first)
+        .push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen()));
+    await _shot(t, '6_settings');
+  });
+}

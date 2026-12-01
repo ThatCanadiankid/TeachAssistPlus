@@ -51,3 +51,4 @@ app.*.map.json
 /tool/screenshots/out/
 /tool/icon/out/
 /dist/
+/android/build/

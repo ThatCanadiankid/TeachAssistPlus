@@ -10,6 +10,7 @@ import 'dart:io';
 
 import '../ta/models.dart';
 import 'changes.dart';
+import 'stats.dart';
 
 class MarkPoint {
   const MarkPoint(this.at, this.mark);
@@ -47,7 +48,8 @@ class SnapshotStore {
     await _appendHistory(snapshot);
   }
 
-  /// Course key → mark over time.
+  /// Course key → mark over time. The semester average is stored under
+  /// [averageHistoryKey].
   Future<Map<String, List<MarkPoint>>> history() async {
     try {
       if (!await _historyFile.exists()) return {};
@@ -73,6 +75,24 @@ class SnapshotStore {
       final points = h.putIfAbsent(c.key, () => []);
       if (points.isEmpty || (points.last.mark - mark).abs() >= 0.05) {
         points.add(MarkPoint(s.fetchedAt, mark));
+        changed = true;
+      }
+    }
+
+    // Semester average. Installs that recorded courses before the average
+    // was tracked get it rebuilt from the course history once.
+    if (!h.containsKey(averageHistoryKey)) {
+      final seeded = backfillAverage(h, s.home.courses);
+      if (seeded.isNotEmpty) {
+        h[averageHistoryKey] = seeded;
+        changed = true;
+      }
+    }
+    final avg = semesterAverage(s);
+    if (avg != null) {
+      final points = h.putIfAbsent(averageHistoryKey, () => []);
+      if (points.isEmpty || (points.last.mark - avg).abs() >= 0.05) {
+        points.add(MarkPoint(s.fetchedAt, avg));
         changed = true;
       }
     }

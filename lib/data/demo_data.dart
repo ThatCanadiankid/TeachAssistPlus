@@ -3,6 +3,8 @@ library;
 
 import '../ta/grade_math.dart';
 import '../ta/models.dart';
+import 'snapshot_store.dart';
+import 'stats.dart';
 
 const _k = Category(key: 'K', name: 'Knowledge/Understanding', color: 0xffffaa, weight: 0.2);
 const _t = Category(key: 'T', name: 'Thinking', color: 0xc0fea4, weight: 0.15);
@@ -122,4 +124,27 @@ GradesSnapshot demoSnapshot([DateTime? now]) {
     ),
     reports: reports,
   );
+}
+
+/// Made-up history for the demo: each course's mark replayed assessment by
+/// assessment, spread over the semester, plus the matching average.
+Map<String, List<MarkPoint>> demoHistory(GradesSnapshot s) {
+  final out = <String, List<MarkPoint>>{};
+  final start = DateTime(s.fetchedAt.year, 9, 20);
+  final span = s.fetchedAt.difference(start).inMinutes;
+  for (final c in s.home.courses) {
+    final r = s.reports[c.key];
+    if (r == null) continue;
+    final steps = markAfterEachAssessment(r);
+    if (steps.isEmpty) continue;
+    out[c.key] = [
+      for (final (i, (_, mark)) in steps.indexed)
+        MarkPoint(
+          start.add(Duration(minutes: (span * (i + 1) / (steps.length + 1)).round() + c.key.hashCode % 2000)),
+          mark,
+        ),
+    ];
+  }
+  out[averageHistoryKey] = backfillAverage(out, s.home.courses);
+  return out;
 }

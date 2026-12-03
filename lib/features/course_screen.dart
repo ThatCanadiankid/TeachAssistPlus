@@ -157,6 +157,8 @@ class _HeaderCard extends StatelessWidget {
       taText: course.currentMarkText ?? report?.reportedMarkText,
       showPercent: showPercent,
     );
+    final courseGoal = AppScope.of(context).courseGoal(course);
+    final goalReached = courseGoal != null && percent != null && percent >= courseGoal;
     final taMark = course.currentMark ?? report?.reportedMark;
     final differs = ours != null && taMark != null && (ours - taMark).abs() >= 0.05;
     final details = [
@@ -186,7 +188,9 @@ class _HeaderCard extends StatelessWidget {
                       fontSize: 40,
                       fontWeight: FontWeight.w800,
                       letterSpacing: -1,
-                      color: label == null ? colors.muted : Palette.coral,
+                      color: label == null
+                          ? colors.muted
+                          : (goalReached ? Palette.goldDeep : Palette.coral),
                       height: 1,
                     ),
                   ),

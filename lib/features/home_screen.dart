@@ -328,7 +328,14 @@ class _CourseCard extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           if (label != null)
-            MarkPill(label: label.text, percent: label.isLevel ? 85 : percent)
+            MarkPill(
+              label: label.text,
+              percent: label.isLevel ? 85 : percent,
+              gold: switch (AppScope.of(context).courseGoal(course)) {
+                final goal? => percent != null && percent >= goal,
+                null => false,
+              },
+            )
           else
             Tooltip(
               message: 'Your teacher hasn\'t made this mark visible',

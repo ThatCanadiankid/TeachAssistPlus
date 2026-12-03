@@ -305,6 +305,15 @@ void main() {
         .push(MaterialPageRoute<void>(builder: (_) => CourseScreen(course: mhf)));
     await _shot(t, 'g4_course_goal_reached');
   });
+
+  testWidgets('home with a course goal reached', (t) async {
+    phone(t);
+    final c = _controller(signedIn: true);
+    final mhf = c.snapshot!.home.courses.first;
+    c.settings = c.settings.copyWith(onboardingVersion: 1, averageGoal: 95, courseGoals: {mhf.key: 85});
+    await t.pumpWidget(TeachAssistPlusApp(controller: c));
+    await _shot(t, 'g5_home_course_gold');
+  });
 }
 
 class _FakeInstaller extends UpdateInstaller {

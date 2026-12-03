@@ -48,13 +48,17 @@ class SettingsScreen extends StatelessWidget {
               secondary: const Icon(Icons.notifications_active_outlined),
               title: const Text('Tell me about new marks'),
               subtitle: Text(app.passwordRemembered
-                  ? 'Checks TeachAssist about every 2 hours'
+                  ? 'Checks every 30 minutes, 7 AM to 11 PM'
                   : 'Needs "Remember me" so the app can log in by itself'),
               value: s.notifyNewMarks && app.passwordRemembered,
               onChanged: app.passwordRemembered && !app.isDemo
-                  ? (v) => app.updateSettings(s.copyWith(notifyNewMarks: v))
+                  ? (v) async {
+                      if (v) await app.system.requestNotifications();
+                      await app.updateSettings(s.copyWith(notifyNewMarks: v));
+                    }
                   : null,
             ),
+            if (s.notifyNewMarks && app.passwordRemembered && !app.isDemo) const _BackgroundTile(),
           ]),
           _Section('Appearance', [
             Padding(
@@ -216,4 +220,56 @@ class _Section extends StatelessWidget {
           ],
         ),
       );
+}
+
+/// Shows whether Android lets background checks run on time, and offers to
+/// fix it.
+class _BackgroundTile extends StatefulWidget {
+  const _BackgroundTile();
+
+  @override
+  State<_BackgroundTile> createState() => _BackgroundTileState();
+}
+
+class _BackgroundTileState extends State<_BackgroundTile> with WidgetsBindingObserver {
+  bool? _ok;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _check();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _check();
+  }
+
+  Future<void> _check() async {
+    final ok = await AppScope.read(context).system.backgroundUnrestricted();
+    if (mounted) setState(() => _ok = ok);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ok = _ok;
+    return ListTile(
+      leading: Icon(ok == true ? Icons.battery_charging_full_rounded : Icons.battery_alert_rounded,
+          color: ok == true ? Palette.success : Palette.coral),
+      title: const Text('Background checks'),
+      subtitle: Text(ok == null
+          ? 'Checking…'
+          : ok
+              ? 'Allowed to run on time'
+              : 'Android may delay checks until you open the app. Tap to allow.'),
+      onTap: ok == false ? () => AppScope.read(context).system.requestBackgroundUnrestricted() : null,
+    );
+  }
 }

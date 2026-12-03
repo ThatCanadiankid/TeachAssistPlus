@@ -4,7 +4,7 @@ library;
 import '../ta/grade_math.dart';
 import '../ta/models.dart';
 
-enum ChangeKind { newMark, courseMarkChanged, courseMarkAppeared }
+enum ChangeKind { newMark, courseMarkChanged, courseMarkAppeared, midtermPosted, finalPosted }
 
 class MarkChange {
   const MarkChange({
@@ -14,6 +14,7 @@ class MarkChange {
     this.assessmentName,
     this.oldMark,
     this.newMark,
+    this.newText,
   });
 
   final ChangeKind kind;
@@ -23,12 +24,18 @@ class MarkChange {
   final double? oldMark;
   final double? newMark;
 
+  /// The mark as TeachAssist printed it, for level-based courses.
+  final String? newText;
+
   String get summary => switch (kind) {
         ChangeKind.newMark => 'New mark: $assessmentName',
         ChangeKind.courseMarkAppeared =>
-          'Mark now available: ${newMark?.toStringAsFixed(1)}%',
-        ChangeKind.courseMarkChanged =>
-          'Course mark ${oldMark?.toStringAsFixed(1)}% → ${newMark?.toStringAsFixed(1)}%',
+          'Mark now available: ${newText ?? '${newMark?.toStringAsFixed(1)}%'}',
+        ChangeKind.courseMarkChanged => newMark == null || oldMark == null
+            ? 'Course mark is now ${newText ?? '${newMark?.toStringAsFixed(1)}%'}'
+            : 'Course mark ${oldMark!.toStringAsFixed(1)}% → ${newMark!.toStringAsFixed(1)}%',
+        ChangeKind.midtermPosted => 'Midterm mark posted: ${newMark?.round()}%',
+        ChangeKind.finalPosted => 'Final mark posted: ${newMark?.round()}%',
       };
 }
 
@@ -88,4 +95,43 @@ List<MarkChange> diffSnapshots(GradesSnapshot? before, GradesSnapshot after) {
     }
   }
   return changes;
+}
+
+/// Changes visible on the Student Reports page alone (what the background
+/// check fetches): course marks moving or appearing, midterm/final posted.
+List<MarkChange> diffHomes(StudentHome before, StudentHome after) {
+  final old = {for (final c in before.courses) c.key: c};
+  final out = <MarkChange>[];
+  for (final c in after.courses) {
+    if (c.isPlaceholder) continue;
+    final o = old[c.key];
+    MarkChange change(ChangeKind kind, {double? from, double? to}) => MarkChange(
+          kind: kind,
+          courseKey: c.key,
+          courseName: c.displayName,
+          oldMark: from,
+          newMark: to,
+          newText: c.currentMarkText,
+        );
+
+    final hadMark = o != null && (o.currentMark != null || o.currentMarkText != null);
+    final hasMark = c.currentMark != null || c.currentMarkText != null;
+    if (hasMark && !hadMark) {
+      out.add(change(ChangeKind.courseMarkAppeared, to: c.currentMark));
+    } else if (hasMark && o != null) {
+      final a = o.currentMark, b = c.currentMark;
+      if (a != null && b != null) {
+        if ((a - b).abs() >= 0.05) out.add(change(ChangeKind.courseMarkChanged, from: a, to: b));
+      } else if (o.currentMarkText != c.currentMarkText) {
+        out.add(change(ChangeKind.courseMarkChanged, to: b));
+      }
+    }
+    if (c.midtermMark != null && o?.midtermMark == null && o != null) {
+      out.add(change(ChangeKind.midtermPosted, to: c.midtermMark));
+    }
+    if (c.finalMark != null && o?.finalMark == null && o != null) {
+      out.add(change(ChangeKind.finalPosted, to: c.finalMark));
+    }
+  }
+  return out;
 }

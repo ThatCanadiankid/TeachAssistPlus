@@ -27,9 +27,13 @@ class HistoryChart extends StatefulWidget {
     this.height = 210,
     this.startLabel,
     this.endLabel,
+    this.goal,
   });
 
   final List<ChartPoint> points;
+
+  /// Draws a dashed "goal" line at this mark.
+  final double? goal;
   final double height;
 
   /// Captions under the first and last point (e.g. dates).
@@ -86,7 +90,7 @@ class _HistoryChartState extends State<HistoryChart> {
           builder: (context, box) {
             void pick(Offset p) {
               if (pts.isEmpty) return;
-              final geo = _Geometry(pts, Size(box.maxWidth, widget.height));
+              final geo = _Geometry(pts, Size(box.maxWidth, widget.height), goal: widget.goal);
               var best = 0;
               var bestDist = double.infinity;
               for (var i = 0; i < pts.length; i++) {
@@ -106,6 +110,7 @@ class _HistoryChartState extends State<HistoryChart> {
                 size: Size(box.maxWidth, widget.height),
                 painter: _ChartPainter(
                   points: pts,
+                  goal: widget.goal,
                   selected: sel,
                   line: Palette.coral,
                   grid: colors.track,
@@ -133,8 +138,8 @@ class _HistoryChartState extends State<HistoryChart> {
 
 /// Maps data to pixels, leaving room on the left for y labels.
 class _Geometry {
-  _Geometry(this.points, this.size) {
-    final ys = points.map((p) => p.y);
+  _Geometry(this.points, this.size, {double? goal}) {
+    final ys = [...points.map((p) => p.y), ?goal];
     var lo = ys.reduce(math.min);
     var hi = ys.reduce(math.max);
     // Pad and snap to multiples of 5 so the axis reads nicely.
@@ -175,6 +180,7 @@ class _Geometry {
 class _ChartPainter extends CustomPainter {
   _ChartPainter({
     required this.points,
+    this.goal,
     required this.selected,
     required this.line,
     required this.grid,
@@ -183,6 +189,7 @@ class _ChartPainter extends CustomPainter {
   });
 
   final List<ChartPoint> points;
+  final double? goal;
   final int selected;
   final Color line;
   final Color grid;
@@ -192,7 +199,7 @@ class _ChartPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (points.isEmpty) return;
-    final g = _Geometry(points, size);
+    final g = _Geometry(points, size, goal: goal);
 
     // Grid lines with labels.
     final gridPaint = Paint()
@@ -210,6 +217,25 @@ class _ChartPainter extends CustomPainter {
     }
 
     final offsets = [for (final p in points) g.toOffset(p)];
+
+    final goalValue = goal;
+    if (goalValue != null) {
+      final y = g.yFor(goalValue);
+      final dash = Paint()
+        ..color = label
+        ..strokeWidth = 1.5;
+      for (var x = _Geometry.leftPad; x < size.width - _Geometry.rightPad; x += 9) {
+        canvas.drawLine(Offset(x, y), Offset(math.min(x + 5, size.width - _Geometry.rightPad), y), dash);
+      }
+      final tp = TextPainter(
+        text: TextSpan(
+          text: 'goal',
+          style: TextStyle(color: label, fontSize: 10.5, fontWeight: FontWeight.w600, fontFamily: 'Montserrat'),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset(size.width - _Geometry.rightPad - tp.width, y - tp.height - 2));
+    }
 
     if (offsets.length > 1) {
       // Smooth-ish line through the points.
@@ -262,5 +288,5 @@ class _ChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ChartPainter old) =>
-      old.points != points || old.selected != selected || old.line != line || old.grid != grid;
+      old.points != points || old.selected != selected || old.line != line || old.grid != grid || old.goal != goal;
 }

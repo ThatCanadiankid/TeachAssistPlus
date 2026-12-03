@@ -6,6 +6,8 @@ import 'package:teach_assist_plus/app/app_controller.dart';
 import 'package:teach_assist_plus/data/credential_store.dart';
 import 'package:teach_assist_plus/data/settings_store.dart';
 import 'package:teach_assist_plus/data/snapshot_store.dart';
+import 'package:teach_assist_plus/data/stats.dart';
+import 'package:teach_assist_plus/ta/models.dart';
 import 'package:teach_assist_plus/ta/ta_client.dart';
 
 import 'fake_ta_server.dart';
@@ -17,12 +19,14 @@ void main() {
   late FakeTaServer server;
   final scheduled = <bool>[];
 
-  setUp(() {
+  setUp(() async {
     // ignore: invalid_use_of_visible_for_testing_member
     FlutterSecureStorage.setMockInitialValues({});
     dir = Directory.systemTemp.createTempSync('tap_ctrl');
     server = FakeTaServer();
     scheduled.clear();
+    // These tests are about a user who has finished setup.
+    await SettingsStore(dir).save(const AppSettings(onboardingVersion: AppSettings.currentOnboardingVersion));
   });
   tearDown(() => dir.deleteSync(recursive: true));
 
@@ -139,5 +143,85 @@ void main() {
     expect(app.auth, AuthState.signedIn);
     expect(app.snapshot!.home.courses, isNotEmpty);
     expect(server.requestCount, 0);
+  });
+
+  group('setup flow', () {
+    setUp(() async => SettingsStore(dir).save(const AppSettings()));
+
+    test('new install starts in setup; login keeps setup open until finished', () async {
+      final app = controller();
+      await app.init();
+      expect(app.needsOnboarding, isTrue);
+      expect(app.auth, AuthState.signedOut);
+
+      await app.login('123456789', 'secret', remember: true);
+      expect(app.auth, AuthState.signedIn);
+      expect(app.needsOnboarding, isTrue);
+      expect(scheduled.where((e) => e), isEmpty); // no background checks during setup
+
+      await app.completeOnboarding();
+      expect(app.needsOnboarding, isFalse);
+      expect(scheduled.last, isTrue);
+      expect((await SettingsStore(dir).load()).onboardingVersion, AppSettings.currentOnboardingVersion);
+    });
+
+    Future<AppController> existingUser() async {
+      // An install from before setup existed: logged in, with mark history.
+      await SettingsStore(dir).save(const AppSettings(onboardingVersion: 1));
+      final c = controller();
+      await c.init();
+      await c.login('123456789', 'secret', remember: true);
+      expect(c.snapshot, isNotNull);
+      await SettingsStore(dir).save(const AppSettings()); // predates setup
+      return controller();
+    }
+
+    test('existing users are signed out and redo setup, history is kept', () async {
+      final app = await existingUser();
+      final before = await SnapshotStore(dir).history();
+      expect(before[averageHistoryKey], isNotEmpty);
+
+      await app.init();
+      expect(app.needsOnboarding, isTrue);
+      expect(app.auth, AuthState.signedOut);
+      expect(await CredentialStore().load(), isNull); // must log in again
+      expect(app.previousUsername, '123456789'); // prefilled
+      expect(app.history[averageHistoryKey], isNotEmpty); // graph data kept
+
+      await app.login('123456789', 'secret', remember: true);
+      expect((await SnapshotStore(dir).history())[averageHistoryKey], isNotEmpty);
+    });
+
+    test('a different student logging in during setup starts a fresh history', () async {
+      final app = await existingUser();
+      await app.init();
+      server
+        ..username = '999999999'
+        ..password = 'other';
+      await app.login('999999999', 'other', remember: true);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      while (app.refreshing) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      final h = await SnapshotStore(dir).history();
+      // Only points recorded after this login: one per course, one average.
+      expect(h[averageHistoryKey], hasLength(1));
+    });
+
+    test('goals are saved', () async {
+      final app = controller();
+      await app.init();
+      await app.setAverageGoal(90);
+      final c = Course(code: 'MHF4U1-1', name: 'x', subjectId: '42');
+      await app.setCourseGoal(c, 88);
+      var s = await SettingsStore(dir).load();
+      expect(s.averageGoal, 90);
+      expect(s.courseGoals, {'42': 88.0});
+      await app.setAverageGoal(null);
+      await app.setCourseGoal(c, null);
+      s = await SettingsStore(dir).load();
+      expect(s.averageGoal, isNull);
+      expect(s.courseGoals, isEmpty);
+    });
   });
 }

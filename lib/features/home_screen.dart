@@ -7,6 +7,7 @@ import '../app/widgets.dart';
 import '../ta/grade_math.dart';
 import '../ta/models.dart';
 import 'course_screen.dart';
+import 'goal_ui.dart';
 import 'history_screens.dart';
 import 'login_screen.dart';
 import 'settings_screen.dart';
@@ -55,9 +56,8 @@ class HomeScreen extends StatelessWidget {
                   _RoundButton(
                     icon: Icons.tune_rounded,
                     tooltip: 'Settings',
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
-                    ),
+                    onTap: () =>
+                        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen())),
                   ),
                 ],
               ),
@@ -92,43 +92,47 @@ class HomeScreen extends StatelessWidget {
     final out = <Widget>[];
     final update = app.availableUpdate;
     if (update != null) {
-      out.add(_Banner(
-        icon: Icons.system_update_rounded,
-        message: 'Version ${update.version} is available.',
-        action: 'Update',
-        onAction: () => openUpdate(context, update),
-      ));
+      out.add(
+        _Banner(
+          icon: Icons.system_update_rounded,
+          message: 'Version ${update.version} is available.',
+          action: 'Update',
+          onAction: () => openUpdate(context, update),
+        ),
+      );
     }
     if (app.isDemo) {
-      out.add(_Banner(
-        icon: Icons.visibility_outlined,
-        message: "You're looking at the demo.",
-        action: 'Log in',
-        onAction: () => app.signOut(),
-      ));
+      out.add(
+        _Banner(
+          icon: Icons.visibility_outlined,
+          message: "You're looking at the demo.",
+          action: 'Log in',
+          onAction: () => app.signOut(),
+        ),
+      );
     }
     if (app.needsLogin) {
-      out.add(_Banner(
-        icon: Icons.lock_clock_outlined,
-        message: app.loginMessage ?? 'Log in again to refresh your marks.',
-        action: 'Log in',
-        onAction: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const LoginScreen(isReauth: true)),
+      out.add(
+        _Banner(
+          icon: Icons.lock_clock_outlined,
+          message: app.loginMessage ?? 'Log in again to refresh your marks.',
+          action: 'Log in',
+          onAction: () =>
+              Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LoginScreen(isReauth: true))),
         ),
-      ));
+      );
     } else if (app.refreshError != null) {
-      out.add(_Banner(
-        icon: Icons.cloud_off_rounded,
-        message: app.refreshError!,
-        action: 'Retry',
-        onAction: app.refresh,
-      ));
+      out.add(
+        _Banner(icon: Icons.cloud_off_rounded, message: app.refreshError!, action: 'Retry', onAction: app.refresh),
+      );
     }
     if (app.refreshing && app.snapshot != null) {
-      out.add(const Padding(
-        padding: EdgeInsets.only(bottom: 14),
-        child: LinearProgressIndicator(minHeight: 3, borderRadius: BorderRadius.all(Radius.circular(2))),
-      ));
+      out.add(
+        const Padding(
+          padding: EdgeInsets.only(bottom: 14),
+          child: LinearProgressIndicator(minHeight: 3, borderRadius: BorderRadius.all(Radius.circular(2))),
+        ),
+      );
     }
     return [
       for (final w in out) ...[w, if (w is _Banner) const SizedBox(height: 14)],
@@ -143,10 +147,7 @@ class HomeScreen extends StatelessWidget {
         padding: const EdgeInsets.only(left: 4, bottom: 12),
         child: Text(title, style: text.titleMedium),
       ),
-      for (final c in courses) ...[
-        _CourseCard(course: c, report: app.reportFor(c)),
-        const SizedBox(height: 12),
-      ],
+      for (final c in courses) ...[_CourseCard(course: c, report: app.reportFor(c)), const SizedBox(height: 12)],
       const SizedBox(height: 14),
     ];
   }
@@ -183,69 +184,86 @@ class _AverageCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    final marks = [
-      for (final c in courses) ?coursePercent(c, app.reportFor(c)),
-    ];
+    final marks = [for (final c in courses) ?coursePercent(c, app.reportFor(c))];
     final avg = marks.isEmpty ? null : marks.reduce((a, b) => a + b) / marks.length;
     final onStrong = colors.onStrong;
+    final goal = app.settings.averageGoal;
 
     return SizedBox(
-      height: 168,
+      height: goal == null ? 168 : 214,
       child: SoftCard(
         color: colors.strong,
         padding: EdgeInsets.zero,
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const AverageHistoryScreen()),
-        ),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AverageHistoryScreen())),
         child: Stack(
           children: [
             const Positioned.fill(child: Blobs(style: BlobStyle.card, seed: 1)),
             Padding(
               padding: const EdgeInsets.all(22),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('Average this semester',
-                                style: TextStyle(color: onStrong.withValues(alpha: 0.7), fontSize: 13)),
-                            const SizedBox(width: 6),
-                            Icon(Icons.show_chart_rounded, size: 16, color: onStrong.withValues(alpha: 0.7)),
+                            Row(
+                              children: [
+                                Text(
+                                  'Average this semester',
+                                  style: TextStyle(color: onStrong.withValues(alpha: 0.7), fontSize: 13),
+                                ),
+                                const SizedBox(width: 6),
+                                Icon(Icons.show_chart_rounded, size: 16, color: onStrong.withValues(alpha: 0.7)),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              avg == null ? '—' : formatPercent(avg),
+                              style: TextStyle(
+                                color: onStrong,
+                                fontSize: 38,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -1,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              marks.isEmpty
+                                  ? 'No marks posted yet'
+                                  : 'across ${marks.length} course${marks.length == 1 ? '' : 's'} with marks',
+                              style: TextStyle(color: onStrong.withValues(alpha: 0.7), fontSize: 12),
+                            ),
                           ],
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          avg == null ? '—' : formatPercent(avg),
-                          style: TextStyle(
-                            color: onStrong,
-                            fontSize: 38,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -1,
+                      ),
+                      if (avg != null)
+                        MarkRing(
+                          percent: avg,
+                          size: 84,
+                          trackColor: onStrong.withValues(alpha: 0.15),
+                          child: Text(
+                            'L${levelForPercent(avg)}',
+                            style: TextStyle(color: onStrong, fontWeight: FontWeight.w700, fontSize: 13),
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          marks.isEmpty
-                              ? 'No marks posted yet'
-                              : 'across ${marks.length} course${marks.length == 1 ? '' : 's'} with marks',
-                          style: TextStyle(color: onStrong.withValues(alpha: 0.7), fontSize: 12),
-                        ),
-                      ],
-                    ),
+                    ],
                   ),
-                  if (avg != null)
-                    MarkRing(
-                      percent: avg,
-                      size: 84,
-                      trackColor: onStrong.withValues(alpha: 0.15),
-                      child: Text(
-                        'L${levelForPercent(avg)}',
-                        style: TextStyle(color: onStrong, fontWeight: FontWeight.w700, fontSize: 13),
+                  if (goal != null) ...[
+                    const SizedBox(height: 14),
+                    GoalTrack(current: avg, goal: goal, onDark: true, height: 8),
+                    const SizedBox(height: 4),
+                    Text(
+                      goalCaption(avg, goal),
+                      style: TextStyle(
+                        color: onStrong.withValues(alpha: 0.8),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
+                  ],
                 ],
               ),
             ),
@@ -265,10 +283,7 @@ class _CourseCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     final percent = coursePercent(course, report);
-    final label = MarkLabel.of(
-      percent: percent,
-      taText: course.currentMarkText ?? report?.reportedMarkText,
-    );
+    final label = MarkLabel.of(percent: percent, taText: course.currentMarkText ?? report?.reportedMarkText);
     final details = [
       course.baseCode,
       if (course.block != null) course.block!,
@@ -277,9 +292,7 @@ class _CourseCard extends StatelessWidget {
 
     return SoftCard(
       padding: const EdgeInsets.all(14),
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => CourseScreen(course: course)),
-      ),
+      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => CourseScreen(course: course))),
       child: Row(
         children: [
           SubjectTile(code: course.code),
@@ -331,20 +344,17 @@ class _Banner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
-        decoration: BoxDecoration(
-          color: Palette.coral.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Row(
-          children: [
-            Icon(icon, color: Palette.coral, size: 20),
-            const SizedBox(width: 10),
-            Expanded(child: Text(message, style: const TextStyle(fontSize: 13))),
-            if (action != null) TextButton(onPressed: onAction, child: Text(action!)),
-          ],
-        ),
-      );
+    padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+    decoration: BoxDecoration(color: Palette.coral.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(16)),
+    child: Row(
+      children: [
+        Icon(icon, color: Palette.coral, size: 20),
+        const SizedBox(width: 10),
+        Expanded(child: Text(message, style: const TextStyle(fontSize: 13))),
+        if (action != null) TextButton(onPressed: onAction, child: Text(action!)),
+      ],
+    ),
+  );
 }
 
 class _RoundButton extends StatelessWidget {
@@ -355,14 +365,9 @@ class _RoundButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Tooltip(
-        message: tooltip ?? '',
-        child: SoftCard(
-          padding: const EdgeInsets.all(12),
-          radius: 16,
-          onTap: onTap,
-          child: Icon(icon, size: 22),
-        ),
-      );
+    message: tooltip ?? '',
+    child: SoftCard(padding: const EdgeInsets.all(12), radius: 16, onTap: onTap, child: Icon(icon, size: 22)),
+  );
 }
 
 class _EmptyState extends StatelessWidget {
@@ -371,17 +376,11 @@ class _EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(top: 80),
-        child: Center(
-          child: refreshing
-              ? const Column(
-                  children: [
-                    CircularProgressIndicator(),
-                    SizedBox(height: 16),
-                    Text('Fetching your marks…'),
-                  ],
-                )
-              : const Text('No marks yet. Pull down to refresh.'),
-        ),
-      );
+    padding: const EdgeInsets.only(top: 80),
+    child: Center(
+      child: refreshing
+          ? const Column(children: [CircularProgressIndicator(), SizedBox(height: 16), Text('Fetching your marks…')])
+          : const Text('No marks yet. Pull down to refresh.'),
+    ),
+  );
 }

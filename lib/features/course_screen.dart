@@ -6,6 +6,7 @@ import '../app/widgets.dart';
 import '../ta/grade_math.dart';
 import '../ta/models.dart';
 import 'final_calculator_screen.dart';
+import 'goal_ui.dart';
 import 'history_screens.dart';
 
 class CourseScreen extends StatefulWidget {
@@ -200,6 +201,13 @@ class _HeaderCard extends StatelessWidget {
                     ),
                 ],
               ),
+              if (AppScope.of(context).courseGoal(course) case final goal?) ...[
+                const SizedBox(height: 16),
+                GoalTrack(current: percent, goal: goal, height: 8),
+                const SizedBox(height: 4),
+                Text(goalCaption(percent, goal),
+                    style: TextStyle(color: colors.muted, fontSize: 12, fontWeight: FontWeight.w600)),
+              ],
               if (course.midtermMark != null || course.finalMark != null || differs) ...[
                 const SizedBox(height: 14),
                 Wrap(
@@ -679,7 +687,13 @@ class _CalculatorButton extends StatelessWidget {
     return SoftCard(
       padding: const EdgeInsets.all(14),
       onTap: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => FinalCalculatorScreen(course: course, report: report)),
+        MaterialPageRoute<void>(
+          builder: (_) => FinalCalculatorScreen(
+            course: course,
+            report: report,
+            goal: AppScope.read(context).courseGoal(course),
+          ),
+        ),
       ),
       child: Row(
         children: [

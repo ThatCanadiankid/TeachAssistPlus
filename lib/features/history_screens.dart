@@ -8,6 +8,7 @@ import '../data/snapshot_store.dart';
 import '../data/stats.dart';
 import '../ta/grade_math.dart';
 import '../ta/models.dart';
+import 'goal_ui.dart';
 
 String shortDate(DateTime t) {
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -45,7 +46,14 @@ class AverageHistoryScreen extends StatelessWidget {
             points: points,
           ),
           const SizedBox(height: 16),
-          _TimelineCard(points: points),
+          _GoalCard(
+            current: current,
+            goal: app.settings.averageGoal,
+            what: 'average',
+            onChanged: app.setAverageGoal,
+          ),
+          const SizedBox(height: 16),
+          _TimelineCard(points: points, goal: app.settings.averageGoal),
           const SizedBox(height: 16),
           _ChangesCard(points: points),
           const SizedBox(height: 12),
@@ -95,6 +103,13 @@ class _CourseHistoryScreenState extends State<CourseHistoryScreen> {
             points: recorded,
           ),
           const SizedBox(height: 16),
+          _GoalCard(
+            current: coursePercent(course, report),
+            goal: app.courseGoal(course),
+            what: 'mark in ${course.displayName}',
+            onChanged: (g) => app.setCourseGoal(course, g),
+          ),
+          const SizedBox(height: 16),
           SegmentedButton<bool>(
             segments: const [
               ButtonSegment(value: false, label: Text('By assessment'), icon: Icon(Icons.format_list_numbered_rounded)),
@@ -106,7 +121,7 @@ class _CourseHistoryScreenState extends State<CourseHistoryScreen> {
           ),
           const SizedBox(height: 16),
           if (overTime) ...[
-            _TimelineCard(points: recorded),
+            _TimelineCard(points: recorded, goal: app.courseGoal(course)),
             const SizedBox(height: 16),
             _ChangesCard(points: recorded),
             const SizedBox(height: 12),
@@ -126,6 +141,7 @@ class _CourseHistoryScreenState extends State<CourseHistoryScreen> {
                           ],
                           startLabel: 'first',
                           endLabel: 'latest',
+                          goal: app.courseGoal(course),
                         ),
                       ],
                     ),
@@ -214,8 +230,9 @@ class _SummaryCard extends StatelessWidget {
 }
 
 class _TimelineCard extends StatelessWidget {
-  const _TimelineCard({required this.points});
+  const _TimelineCard({required this.points, this.goal});
   final List<MarkPoint> points;
+  final double? goal;
 
   @override
   Widget build(BuildContext context) => SoftCard(
@@ -233,6 +250,7 @@ class _TimelineCard extends StatelessWidget {
                     points: _timePoints(points),
                     startLabel: shortDate(points.first.at),
                     endLabel: shortDate(points.last.at),
+                    goal: goal,
                   ),
                 ],
               ),
@@ -336,4 +354,76 @@ class _RecordingNote extends StatelessWidget {
         'when you open the app, and every ~2 hours in the background if "Remember me" is on.',
         style: TextStyle(color: AppColors.of(context).muted, fontSize: 12),
       );
+}
+
+class _GoalCard extends StatelessWidget {
+  const _GoalCard({required this.current, required this.goal, required this.what, required this.onChanged});
+  final double? current;
+  final double? goal;
+
+  /// "average" or "mark in Physics", used in the editor's wording.
+  final String what;
+  final Future<void> Function(double?) onChanged;
+
+  Future<void> _edit(BuildContext context) async {
+    final result = await showGoalEditor(
+      context,
+      title: goal == null ? 'Set a goal' : 'Edit your goal',
+      subtitle: 'What do you want your $what to be?',
+      initial: goal,
+      current: current,
+    );
+    if (result != null) await onChanged(result.goal);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final g = goal;
+    if (g == null) {
+      return SoftCard(
+        onTap: () => _edit(context),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(color: colors.softFill, borderRadius: BorderRadius.circular(14)),
+              child: const Icon(Icons.flag_rounded, color: Palette.coral),
+            ),
+            const SizedBox(width: 14),
+            const Expanded(
+              child: Text('Set a goal', style: TextStyle(fontWeight: FontWeight.w700)),
+            ),
+            Icon(Icons.add_rounded, color: colors.muted),
+          ],
+        ),
+      );
+    }
+    return SoftCard(
+      onTap: () => _edit(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.flag_rounded, color: Palette.coral, size: 20),
+              const SizedBox(width: 8),
+              Expanded(child: Text(goalCaption(current, g), style: const TextStyle(fontWeight: FontWeight.w700))),
+              Icon(Icons.edit_rounded, color: colors.muted, size: 18),
+            ],
+          ),
+          const SizedBox(height: 12),
+          GoalTrack(current: current, goal: g),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Text('50%', style: TextStyle(color: colors.muted, fontSize: 11)),
+              const Spacer(),
+              Text('100%', style: TextStyle(color: colors.muted, fontSize: 11)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }

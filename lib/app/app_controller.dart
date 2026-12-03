@@ -15,6 +15,7 @@ import '../ta/models.dart';
 import '../ta/parsers.dart';
 import '../ta/session.dart';
 import '../ta/ta_client.dart';
+import '../system/system_bridge.dart';
 import '../update/updates.dart';
 
 enum AuthState { loading, signedOut, signedIn }
@@ -35,6 +36,7 @@ class AppController extends ChangeNotifier {
     this.updates,
     this.versionLoader,
     this.whatsNewLoader,
+    this.system = const SystemBridge(),
   });
 
   final CredentialStore credentials;
@@ -47,6 +49,15 @@ class AppController extends ChangeNotifier {
 
   /// Loads `assets/whats_new.json`.
   final Future<String> Function()? whatsNewLoader;
+
+  /// Notification / battery permissions.
+  final SystemBridge system;
+
+  /// Student number of the account that was signed in before setup was
+  /// (re)started. If someone else logs in, the old mark history is dropped.
+  String? previousUsername;
+
+  bool get needsOnboarding => settings.needsOnboarding;
 
   AuthState auth = AuthState.loading;
   AppSettings settings = const AppSettings();
@@ -91,6 +102,11 @@ class AppController extends ChangeNotifier {
     await _loadVersionAndWhatsNew();
     unawaited(checkForUpdates(force: true));
 
+    if (settings.needsOnboarding) {
+      await _startOnboarding();
+      return;
+    }
+
     if (settings.demoMode) {
       snapshot = demoSnapshot();
       history = demoHistory(snapshot!);
@@ -117,6 +133,34 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// Everyone goes through setup once (again). Existing users are signed out
+  /// and log in again, but their mark history is kept.
+  Future<void> _startOnboarding() async {
+    final hadAccount = savedUsername != null || settings.demoMode || await snapshots.load() != null;
+    if (hadAccount) {
+      previousUsername = savedUsername;
+      try {
+        await scheduleBackground?.call(enabled: false);
+      } catch (_) {}
+      await credentials.clearAll();
+      await snapshots.clearSnapshot();
+      await _setSettings(settings.copyWith(demoMode: false));
+      passwordRemembered = false;
+    }
+    snapshot = null;
+    history = await snapshots.history();
+    _buildSession();
+    auth = AuthState.signedOut;
+    notifyListeners();
+  }
+
+  /// Setup finished: show the app and start background checks.
+  Future<void> completeOnboarding() async {
+    previousUsername = null;
+    await _setSettings(settings.copyWith(onboardingVersion: AppSettings.currentOnboardingVersion));
+    await _syncBackground();
+  }
+
   void _buildSession({Map<String, String>? cookies, String? studentId}) {
     _session?.client.close();
     final client = TaClient(httpClient: httpClient, cookies: CookieStore(cookies));
@@ -138,6 +182,13 @@ class AppController extends ChangeNotifier {
     if (settings.demoMode) await _setSettings(settings.copyWith(demoMode: false));
     _buildSession();
     await _session!.login(username, password);
+    final prev = previousUsername;
+    if (prev != null && prev != username.trim()) {
+      // A different student: their history isn't this one's.
+      await snapshots.clear();
+      history = const {};
+    }
+    previousUsername = null;
     await credentials.save(username, password, rememberPassword: remember);
     savedUsername = username.trim();
     passwordRemembered = remember;
@@ -158,15 +209,19 @@ class AppController extends ChangeNotifier {
 
     auth = AuthState.signedIn;
     notifyListeners();
-    await refresh();
+    if (settings.needsOnboarding) {
+      // Let setup carry on while the marks load.
+      unawaited(refresh());
+    } else {
+      await refresh();
+    }
     await _syncBackground();
   }
 
   Future<void> startDemo() async {
     await _setSettings(settings.copyWith(demoMode: true));
     snapshot = demoSnapshot();
-      history = demoHistory(snapshot!);
-    history = const {};
+    history = demoHistory(snapshot!);
     auth = AuthState.signedIn;
     notifyListeners();
   }
@@ -262,6 +317,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> _syncBackground() async {
     final enabled = !settings.demoMode &&
+        !settings.needsOnboarding &&
         settings.notifyNewMarks &&
         passwordRemembered &&
         auth == AuthState.signedIn;
@@ -270,6 +326,24 @@ class AppController extends ChangeNotifier {
     } catch (_) {
       // Background scheduling is best effort.
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // Goals
+  // -------------------------------------------------------------------------
+
+  Future<void> setAverageGoal(double? goal) => _setSettings(settings.copyWith(averageGoal: goal));
+
+  double? courseGoal(Course c) => settings.courseGoals[c.key];
+
+  Future<void> setCourseGoal(Course c, double? goal) {
+    final goals = {...settings.courseGoals};
+    if (goal == null) {
+      goals.remove(c.key);
+    } else {
+      goals[c.key] = goal;
+    }
+    return _setSettings(settings.copyWith(courseGoals: goals));
   }
 
   ThemeMode get themeMode => switch (settings.themeMode) {

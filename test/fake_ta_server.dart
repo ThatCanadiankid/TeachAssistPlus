@@ -22,6 +22,9 @@ class FakeTaServer {
   /// When true, requests hang (to simulate TA's slow expired sessions).
   bool hang = false;
 
+  /// Replaces the Student Reports page (e.g. with a changed mark).
+  String? homeHtml;
+
   void expireSession() => validToken = null;
 
   late final MockClient client = MockClient(_handle);
@@ -60,7 +63,7 @@ class FakeTaServer {
 
     if (path == '/live/students/listReports.php') {
       if (!loggedIn) return _html(fixture('login_page.html'));
-      return _html(fixture('student_reports.html'));
+      return _html(homeHtml ?? fixture('student_reports.html'));
     }
 
     if (path == '/live/students/viewReport.php') {

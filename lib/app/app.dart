@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../features/home_screen.dart';
 import '../features/login_screen.dart';
+import '../features/onboarding_screen.dart';
 import '../features/update_ui.dart';
 import 'app_controller.dart';
 import 'theme.dart';
@@ -38,11 +39,18 @@ class TeachAssistPlusApp extends StatelessWidget {
           theme: buildTheme(Brightness.light),
           darkTheme: buildTheme(Brightness.dark),
           themeMode: controller.themeMode,
-          home: switch (controller.auth) {
-            AuthState.loading => const _Splash(),
-            AuthState.signedOut => const LoginScreen(),
-            AuthState.signedIn => const UpdatePrompts(child: HomeScreen()),
-          },
+          // Cross-fade between splash, setup, login and the app (setup ends
+          // with a coral sweep that fades into the course list).
+          home: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 550),
+            switchInCurve: Curves.easeOut,
+            child: switch ((controller.auth, controller.needsOnboarding)) {
+              (AuthState.loading, _) => const _Splash(key: ValueKey('splash')),
+              (_, true) => const OnboardingScreen(key: ValueKey('setup')),
+              (AuthState.signedOut, false) => const LoginScreen(key: ValueKey('login')),
+              (AuthState.signedIn, false) => const UpdatePrompts(key: ValueKey('home'), child: HomeScreen()),
+            },
+          ),
         ),
       ),
     );
@@ -50,7 +58,7 @@ class TeachAssistPlusApp extends StatelessWidget {
 }
 
 class _Splash extends StatelessWidget {
-  const _Splash();
+  const _Splash({super.key});
 
   @override
   Widget build(BuildContext context) => const Scaffold(

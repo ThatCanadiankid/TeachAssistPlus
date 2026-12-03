@@ -1,6 +1,13 @@
-/// Periodic "any new marks?" check, run by Android WorkManager about every
-/// two hours, even when the app is closed. Only runs when the user chose
-/// "Remember me" (it needs to log in by itself) and kept notifications on.
+/// Background "any new marks?" check, run by Android WorkManager about every
+/// 30 minutes between 7 AM and 11 PM, even when the app is closed.
+///
+/// To stay light on TeachAssist it fetches only the Student Reports page
+/// (one request, plus a login when the session has expired) and compares
+/// the course marks shown there. The detailed reports are fetched when the
+/// user opens the app.
+///
+/// Only runs when the user chose "Remember me" (it has to log in by itself)
+/// and kept notifications on.
 library;
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -10,14 +17,21 @@ import 'package:workmanager/workmanager.dart';
 
 import '../data/changes.dart';
 import '../data/credential_store.dart';
-import '../data/grades_repository.dart';
 import '../data/settings_store.dart';
 import '../data/snapshot_store.dart';
+import '../ta/parsers.dart';
 import '../ta/session.dart';
 import '../ta/ta_client.dart';
 
-const _uniqueName = 'ta-plus-mark-check';
+/// Renamed from the old 2-hourly job so existing installs switch over.
+const _uniqueName = 'ta-plus-home-check';
+const _oldUniqueName = 'ta-plus-mark-check';
 const _taskName = 'checkForNewMarks';
+
+const checkInterval = Duration(minutes: 30);
+
+/// No checks overnight: teachers rarely post then, and it saves battery.
+bool isQuietHours(DateTime t) => t.hour < 7 || t.hour >= 23;
 
 /// Entry point WorkManager calls in a background isolate.
 @pragma('vm:entry-point')
@@ -38,28 +52,31 @@ Future<void> initBackground() async {
   await Notifications.init();
 }
 
-/// Turns the periodic check on or off.
+/// Turns the periodic check on or off. Registering again keeps the existing
+/// schedule, so opening the app never postpones the next check.
 Future<void> scheduleBackground({required bool enabled}) async {
+  await Workmanager().cancelByUniqueName(_oldUniqueName);
   if (!enabled) {
     await Workmanager().cancelByUniqueName(_uniqueName);
     return;
   }
-  await Notifications.requestPermission();
   await Workmanager().registerPeriodicTask(
     _uniqueName,
     _taskName,
-    frequency: const Duration(hours: 2),
-    initialDelay: const Duration(minutes: 30),
+    frequency: checkInterval,
     constraints: Constraints(networkType: NetworkType.connected),
-    existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
+    existingWorkPolicy: ExistingPeriodicWorkPolicy.keep,
   );
 }
 
-/// One check: log in if needed, refresh, notify about anything new.
+/// One background check on a real device.
 Future<void> checkForNewMarks() async {
+  final now = DateTime.now();
+  if (isQuietHours(now)) return;
+
   final dir = await getApplicationSupportDirectory();
   final settings = await SettingsStore(dir).load();
-  if (settings.demoMode || !settings.notifyNewMarks) return;
+  if (settings.demoMode || !settings.notifyNewMarks || settings.needsOnboarding) return;
 
   final creds = CredentialStore();
   if (!await creds.hasPassword()) return;
@@ -71,19 +88,35 @@ Future<void> checkForNewMarks() async {
     loadCredentials: creds.load,
     studentId: studentId,
   );
-  final repo = GradesRepository(session: session, store: SnapshotStore(dir));
 
   try {
-    final result = await repo.refresh();
+    final changes = await runHomeCheck(session: session, store: SnapshotStore(dir), now: now);
     await creds.saveSession(session.client.cookies.toJson(), session.studentId);
     await Notifications.init();
-    await Notifications.showChanges(result.changes);
+    await Notifications.showChanges(changes);
   } on TaInvalidCredentials {
     // Password changed: stop trying, the app will ask on next open.
     await creds.forgetPassword();
   } finally {
     session.client.close();
   }
+}
+
+/// Fetches the course list, compares it with the newest one we know about,
+/// saves it, and returns what changed. Platform-free, so it can be tested.
+Future<List<MarkChange>> runHomeCheck({
+  required TaSession session,
+  required SnapshotStore store,
+  required DateTime now,
+}) async {
+  final res = await session.fetchHome();
+  final home = parseStudentHome(res.body, pageUrl: res.url);
+  session.studentId ??= home.studentId;
+  final baseline = await store.latestHome();
+  await store.saveBackgroundHome(home, now);
+  // First check ever: nothing to compare with, so nothing is "new".
+  if (baseline == null) return const [];
+  return diffHomes(baseline.$1, home);
 }
 
 class Notifications {
@@ -108,11 +141,18 @@ class Notifications {
     _ready = true;
   }
 
-  static Future<void> requestPermission() async {
+  /// Asks for notification permission (Android 13+). True when allowed.
+  static Future<bool> requestPermission() async {
     await init();
-    await _plugin
-        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
-        ?.requestNotificationsPermission();
+    final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    if (android == null) return false;
+    return await android.requestNotificationsPermission() ?? await allowed();
+  }
+
+  static Future<bool> allowed() async {
+    await init();
+    final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    return await android?.areNotificationsEnabled() ?? false;
   }
 
   /// One notification per course, so a busy day doesn't spam.
@@ -125,17 +165,12 @@ class Notifications {
     for (final entry in byCourse.entries) {
       final list = entry.value;
       final course = list.first.courseName;
-      final newMarks = list.where((c) => c.kind == ChangeKind.newMark).toList();
-      final markChange = list.where((c) => c.kind != ChangeKind.newMark).firstOrNull;
-      final title = newMarks.isEmpty
-          ? 'Mark update in $course'
-          : newMarks.length == 1
-              ? 'New mark in $course'
-              : '${newMarks.length} new marks in $course';
-      final body = [
-        if (newMarks.isNotEmpty) newMarks.map((c) => c.assessmentName).join(', '),
-        if (markChange != null) markChange.summary,
-      ].join('\n');
+      final title = list.any((c) => c.kind == ChangeKind.finalPosted)
+          ? 'Final mark posted in $course'
+          : list.any((c) => c.kind == ChangeKind.midtermPosted)
+              ? 'Midterm mark posted in $course'
+              : 'New mark in $course';
+      final body = '${list.map((c) => c.summary).join('\n')}\nOpen the app to see what changed.';
       await _plugin.show(
         id: entry.key.hashCode & 0x7fffffff,
         title: title,

@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.4.0",
+    "date": "2026-12-03",
+    "changes": [
+      "New-mark notifications are much faster: the app checks every 30 minutes from 7 AM to 11 PM, and asks Android not to delay those checks.",
+      "Set an average goal: the ring around your average fills up as you get closer and turns gold when you reach it. Tap your average to change it.",
+      "Set goals for single courses from the chart button on a course. Its bar fills toward your goal and turns gold when you hit it, and the final mark calculator starts from that goal.",
+      "A new setup walks you through privacy, theme, notifications and permissions. Everyone logs in once more; your mark history is kept."
+    ]
+  },
+  {
     "version": "1.3.0",
     "date": "2026-12-01",
     "changes": [

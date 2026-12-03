@@ -14,6 +14,13 @@ class Palette {
   static const paper = Color(0xFFFFFAF6);
   static const success = Color(0xFF4CAF7A);
 
+  /// Goal reached.
+  static const gold = Color(0xFFE9B425);
+  static const goldLight = Color(0xFFF8DC7E);
+
+  /// Gold dark enough for text on light backgrounds.
+  static const goldDeep = Color(0xFFC08A00);
+
   // Dark mode counterparts.
   static const nightBg = Color(0xFF1D1820);
   static const nightCard = Color(0xFF2A232E);

@@ -7,9 +7,12 @@ import '../ta/models.dart';
 
 /// "What do I need on the final to finish with X%?"
 class FinalCalculatorScreen extends StatefulWidget {
-  const FinalCalculatorScreen({super.key, required this.course, required this.report});
+  const FinalCalculatorScreen({super.key, required this.course, required this.report, this.goal});
   final Course course;
   final CourseReport report;
+
+  /// The course goal, if set: used as the starting target.
+  final double? goal;
 
   /// Whether the calculator makes sense for this report.
   static bool supports(CourseReport? report) {
@@ -54,7 +57,7 @@ class _FinalCalculatorScreenState extends State<FinalCalculatorScreen> {
     }
 
     final now = projectedCourseMark(_cats, finalKeys: const {}, finalMark: 0, expected: _expected) ?? 80;
-    _target = ((now / 5).ceil() * 5).clamp(50, 100).toDouble();
+    _target = widget.goal ?? ((now / 5).ceil() * 5).clamp(50, 100).toDouble();
   }
 
   /// Categories the user can adjust (not the final, and either participation

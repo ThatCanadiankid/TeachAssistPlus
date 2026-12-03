@@ -213,19 +213,22 @@ Color markColor(double? percent, BuildContext context) {
 
 /// Rounded pill showing a course mark.
 class MarkPill extends StatelessWidget {
-  const MarkPill({super.key, required this.label, this.percent, this.inverted = false});
+  const MarkPill({super.key, required this.label, this.percent, this.inverted = false, this.gold = false});
   final String label;
   final double? percent;
   final bool inverted;
 
+  /// The course goal is reached: show the mark in gold.
+  final bool gold;
+
   @override
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
-    final color = inverted ? Colors.white : markColor(percent, context);
+    final color = inverted ? Colors.white : (gold ? Palette.goldDeep : markColor(percent, context));
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
       decoration: BoxDecoration(
-        color: inverted ? Palette.coral : color.withValues(alpha: 0.12),
+        color: inverted ? Palette.coral : (gold ? Palette.gold.withValues(alpha: 0.18) : color.withValues(alpha: 0.12)),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Text(
@@ -242,11 +245,20 @@ class MarkPill extends StatelessWidget {
 
 /// A ring showing a percentage, used for the overall average.
 class MarkRing extends StatelessWidget {
-  const MarkRing({super.key, required this.percent, this.size = 92, this.stroke = 9, this.trackColor, this.child});
+  const MarkRing({
+    super.key,
+    required this.percent,
+    this.size = 92,
+    this.stroke = 9,
+    this.trackColor,
+    this.color = Palette.coral,
+    this.child,
+  });
   final double percent;
   final double size;
   final double stroke;
   final Color? trackColor;
+  final Color color;
   final Widget? child;
 
   @override
@@ -254,17 +266,18 @@ class MarkRing extends StatelessWidget {
         width: size,
         height: size,
         child: CustomPaint(
-          painter: _RingPainter(percent / 100, stroke, trackColor ?? Colors.white24),
+          painter: _RingPainter(percent / 100, stroke, trackColor ?? Colors.white24, color),
           child: Center(child: child),
         ),
       );
 }
 
 class _RingPainter extends CustomPainter {
-  _RingPainter(this.fraction, this.stroke, this.track);
+  _RingPainter(this.fraction, this.stroke, this.track, this.color);
   final double fraction;
   final double stroke;
   final Color track;
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -274,17 +287,48 @@ class _RingPainter extends CustomPainter {
       ..color = track
       ..style = PaintingStyle.stroke
       ..strokeWidth = stroke;
+    canvas.drawArc(r, 0, math.pi * 2, false, base);
+    final f = fraction.clamp(0.0, 1.0);
+    if (f <= 0) return;
+    final light = color == Palette.gold ? Palette.goldLight : Color.lerp(color, Colors.white, 0.45)!;
+
+    if (f >= 0.999) {
+      // Full ring: a seamless light-to-colour-to-light loop, no caps.
+      canvas.drawArc(
+        r,
+        0,
+        math.pi * 2,
+        false,
+        Paint()
+          ..shader = SweepGradient(
+            colors: [color, light, color],
+            transform: const GradientRotation(-math.pi / 2),
+          ).createShader(r)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = stroke,
+      );
+      return;
+    }
+
+    // Partial ring: light at the start, full colour at the end. The gradient
+    // begins a little before the arc so the rounded start cap stays light.
+    final sweep = math.pi * 2 * f;
+    final cap = (stroke / 2) / (r.width / 2);
     final fg = Paint()
-      ..color = Palette.coral
+      ..shader = SweepGradient(
+        startAngle: 0,
+        endAngle: sweep + cap * 2,
+        colors: [light, color],
+        transform: GradientRotation(-math.pi / 2 - cap),
+      ).createShader(r)
       ..style = PaintingStyle.stroke
       ..strokeWidth = stroke
       ..strokeCap = StrokeCap.round;
-    canvas.drawArc(r, 0, math.pi * 2, false, base);
-    canvas.drawArc(r, -math.pi / 2, math.pi * 2 * fraction.clamp(0, 1), false, fg);
+    canvas.drawArc(r, -math.pi / 2, sweep, false, fg);
   }
 
   @override
-  bool shouldRepaint(_RingPainter old) => old.fraction != fraction;
+  bool shouldRepaint(_RingPainter old) => old.fraction != fraction || old.color != color;
 }
 
 /// Short date like "Dec 1, 10:15".

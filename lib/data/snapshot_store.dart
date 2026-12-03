@@ -29,6 +29,7 @@ class SnapshotStore {
 
   File get _snapshotFile => File('${directory.path}/snapshot.json');
   File get _historyFile => File('${directory.path}/history.json');
+  File get _bgHomeFile => File('${directory.path}/bg_home.json');
 
   Future<GradesSnapshot?> load() async {
     try {
@@ -45,7 +46,7 @@ class SnapshotStore {
     final tmp = File('${_snapshotFile.path}.tmp');
     await tmp.writeAsString(jsonEncode(snapshot.toJson()), flush: true);
     await tmp.rename(_snapshotFile.path);
-    await _appendHistory(snapshot);
+    await appendHistory(snapshot);
   }
 
   /// Course key → mark over time. The semester average is stored under
@@ -66,7 +67,44 @@ class SnapshotStore {
     }
   }
 
-  Future<void> _appendHistory(GradesSnapshot s) async {
+  /// The newest course list we know about (from the last full refresh or the
+  /// last background check), used as the baseline for "what changed".
+  Future<(StudentHome, DateTime)?> latestHome() async {
+    final full = await load();
+    (StudentHome, DateTime)? bg;
+    try {
+      if (await _bgHomeFile.exists()) {
+        final j = (jsonDecode(await _bgHomeFile.readAsString()) as Map).cast<String, Object?>();
+        bg = (
+          StudentHome.fromJson((j['home'] as Map).cast<String, Object?>()),
+          DateTime.parse(j['fetchedAt'] as String),
+        );
+      }
+    } catch (_) {
+      bg = null;
+    }
+    if (full == null) return bg;
+    if (bg == null || !bg.$2.isAfter(full.fetchedAt)) return (full.home, full.fetchedAt);
+    return bg;
+  }
+
+  /// Saves the course list from a background check (the full snapshot is
+  /// left alone until the app refreshes) and records any mark changes.
+  Future<void> saveBackgroundHome(StudentHome home, DateTime at) async {
+    await directory.create(recursive: true);
+    await _bgHomeFile.writeAsString(jsonEncode({'fetchedAt': at.toIso8601String(), 'home': home.toJson()}));
+    // Without reports, course marks come from TeachAssist's course list.
+    await appendHistory(GradesSnapshot(fetchedAt: at, home: home, reports: const {}));
+  }
+
+  /// Drops cached marks but keeps mark history.
+  Future<void> clearSnapshot() async {
+    for (final f in [_snapshotFile, _bgHomeFile]) {
+      if (await f.exists()) await f.delete();
+    }
+  }
+
+  Future<void> appendHistory(GradesSnapshot s) async {
     final h = await history();
     var changed = false;
     for (final c in s.home.courses) {
@@ -103,7 +141,7 @@ class SnapshotStore {
   }
 
   Future<void> clear() async {
-    for (final f in [_snapshotFile, _historyFile]) {
+    for (final f in [_snapshotFile, _historyFile, _bgHomeFile]) {
       if (await f.exists()) await f.delete();
     }
   }

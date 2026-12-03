@@ -20,6 +20,8 @@ import 'package:teach_assist_plus/data/snapshot_store.dart';
 import 'package:teach_assist_plus/features/course_screen.dart';
 import 'package:teach_assist_plus/features/final_calculator_screen.dart';
 import 'package:teach_assist_plus/features/history_screens.dart';
+import 'package:teach_assist_plus/features/onboarding_screen.dart';
+import 'package:teach_assist_plus/app/theme.dart';
 import 'package:teach_assist_plus/features/settings_screen.dart';
 import 'package:teach_assist_plus/update/installer.dart';
 import 'package:teach_assist_plus/features/update_ui.dart';
@@ -47,7 +49,7 @@ AppController _controller({required bool signedIn, String theme = 'light'}) {
     snapshots: SnapshotStore(dir),
     settingsStore: SettingsStore(dir),
   );
-  c.settings = AppSettings(demoMode: signedIn, themeMode: theme);
+  c.settings = AppSettings(demoMode: signedIn, themeMode: theme, onboardingVersion: 1);
   if (signedIn) {
     c.snapshot = demoSnapshot(DateTime(2026, 12, 1, 9, 30));
     c.history = demoHistory(c.snapshot!);
@@ -228,6 +230,90 @@ void main() {
       await _shot(t, overTime ? 'h3_course_history_time' : 'h2_course_history_assessments');
     });
   }
+
+  // Setup flow pages: 0 welcome, 1 privacy, 2 login, 3 theme, 4 notifications,
+  // 5 permissions (only after saying yes to notifications), 6 goal, 7 done.
+  for (final (i, name) in const ['welcome', 'privacy', 'login', 'theme', 'notifications', 'permissions', 'goal', 'done'].indexed) {
+    testWidgets('setup $name', (t) async {
+      phone(t);
+      final c = _controller(signedIn: i > 2);
+      c.settings = AppSettings(themeMode: 'light', notifyNewMarks: true, averageGoal: i > 6 ? 90 : null);
+      c.passwordRemembered = true;
+      if (i <= 2) c.snapshot = null;
+      await t.pumpWidget(AppScope(
+        controller: c,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: buildTheme(Brightness.light),
+          home: OnboardingScreen(initialStep: i),
+        ),
+      ));
+      await t.pump(const Duration(seconds: 2));
+      await _shot(t, 'setup_${i}_$name');
+    });
+  }
+
+  testWidgets('home with goal', (t) async {
+    phone(t);
+    final c = _controller(signedIn: true);
+    c.settings = c.settings.copyWith(averageGoal: 90, onboardingVersion: 1);
+    await t.pumpWidget(TeachAssistPlusApp(controller: c));
+    await _shot(t, 'g1_home_goal');
+  });
+
+  testWidgets('average history with goal', (t) async {
+    phone(t);
+    final c = _controller(signedIn: true);
+    c.settings = c.settings.copyWith(averageGoal: 88, onboardingVersion: 1);
+    await t.pumpWidget(TeachAssistPlusApp(controller: c));
+    await t.pumpAndSettle();
+    t.state<NavigatorState>(find.byType(Navigator).first)
+        .push(MaterialPageRoute<void>(builder: (_) => const AverageHistoryScreen()));
+    await _shot(t, 'g2_average_history_goal');
+  });
+
+  testWidgets('course with goal', (t) async {
+    phone(t);
+    final c = _controller(signedIn: true);
+    final mhf = c.snapshot!.home.courses.first;
+    c.settings = c.settings.copyWith(onboardingVersion: 1, courseGoals: {mhf.key: 90});
+    await t.pumpWidget(TeachAssistPlusApp(controller: c));
+    await t.pumpAndSettle();
+    t.state<NavigatorState>(find.byType(Navigator).first)
+        .push(MaterialPageRoute<void>(builder: (_) => CourseScreen(course: mhf)));
+    await _shot(t, 'g3_course_goal');
+  });
+
+  for (final goal in [80.0, 95.0]) {
+    testWidgets('home goal ring $goal', (t) async {
+      phone(t);
+      final c = _controller(signedIn: true);
+      c.settings = c.settings.copyWith(averageGoal: goal, onboardingVersion: 1);
+      await t.pumpWidget(TeachAssistPlusApp(controller: c));
+      await _shot(t, 'ring_goal_${goal.round()}');
+    });
+  }
+
+  testWidgets('course goal reached', (t) async {
+    phone(t);
+    final c = _controller(signedIn: true);
+    final mhf = c.snapshot!.home.courses.first;
+    c.settings = c.settings.copyWith(onboardingVersion: 1, courseGoals: {mhf.key: 85});
+    await t.pumpWidget(TeachAssistPlusApp(controller: c));
+    await t.pumpAndSettle();
+    t.state<NavigatorState>(find.byType(Navigator).first)
+        .push(MaterialPageRoute<void>(builder: (_) => CourseScreen(course: mhf)));
+    await _shot(t, 'g4_course_goal_reached');
+  });
+
+  testWidgets('home with a course goal reached', (t) async {
+    phone(t);
+    final c = _controller(signedIn: true);
+    final mhf = c.snapshot!.home.courses.first;
+    c.settings = c.settings.copyWith(onboardingVersion: 1, averageGoal: 95, courseGoals: {mhf.key: 85});
+    await t.pumpWidget(TeachAssistPlusApp(controller: c));
+    await _shot(t, 'g5_home_course_gold');
+  });
 }
 
 class _FakeInstaller extends UpdateInstaller {

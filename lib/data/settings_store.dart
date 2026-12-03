@@ -4,6 +4,8 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+const _keep = Object();
+
 class AppSettings {
   const AppSettings({
     this.serverUrl = defaultServerUrl,
@@ -14,14 +16,20 @@ class AppSettings {
     this.lastSeenVersion,
     this.dismissedUpdateBuild,
     this.lastUpdateCheck,
+    this.onboardingVersion = 0,
+    this.averageGoal,
+    this.courseGoals = const {},
   });
 
   static const defaultServerUrl = 'https://ta.yrdsb.ca';
 
+  /// Bump to send everyone (new and existing users) through setup again.
+  static const currentOnboardingVersion = 1;
+
   /// TeachAssist base URL (configurable for other TA installs).
   final String serverUrl;
 
-  /// Check every ~2 h in the background and notify on new marks.
+  /// Check for new marks in the background and notify.
   final bool notifyNewMarks;
 
   /// `system`, `light` or `dark`.
@@ -43,6 +51,18 @@ class AppSettings {
   /// When we last asked GitHub for a newer release.
   final DateTime? lastUpdateCheck;
 
+  /// Which version of the setup flow the user has completed (0 = never).
+  final int onboardingVersion;
+
+  /// Target semester average in percent, if the user set one.
+  final double? averageGoal;
+
+  /// Course key → target mark in percent.
+  final Map<String, double> courseGoals;
+
+  bool get needsOnboarding => onboardingVersion < currentOnboardingVersion;
+
+  /// Pass `null` for [averageGoal] to clear it; leave it out to keep it.
   AppSettings copyWith({
     String? serverUrl,
     bool? notifyNewMarks,
@@ -52,6 +72,9 @@ class AppSettings {
     String? lastSeenVersion,
     int? dismissedUpdateBuild,
     DateTime? lastUpdateCheck,
+    int? onboardingVersion,
+    Object? averageGoal = _keep,
+    Map<String, double>? courseGoals,
   }) =>
       AppSettings(
         serverUrl: serverUrl ?? this.serverUrl,
@@ -62,6 +85,9 @@ class AppSettings {
         lastSeenVersion: lastSeenVersion ?? this.lastSeenVersion,
         dismissedUpdateBuild: dismissedUpdateBuild ?? this.dismissedUpdateBuild,
         lastUpdateCheck: lastUpdateCheck ?? this.lastUpdateCheck,
+        onboardingVersion: onboardingVersion ?? this.onboardingVersion,
+        averageGoal: identical(averageGoal, _keep) ? this.averageGoal : (averageGoal as num?)?.toDouble(),
+        courseGoals: courseGoals ?? this.courseGoals,
       );
 
   Map<String, Object?> toJson() => {
@@ -73,6 +99,9 @@ class AppSettings {
         'lastSeenVersion': lastSeenVersion,
         'dismissedUpdateBuild': dismissedUpdateBuild,
         'lastUpdateCheck': lastUpdateCheck?.toIso8601String(),
+        'onboardingVersion': onboardingVersion,
+        'averageGoal': averageGoal,
+        'courseGoals': courseGoals,
       };
 
   factory AppSettings.fromJson(Map<String, Object?> j) => AppSettings(
@@ -86,6 +115,12 @@ class AppSettings {
         lastUpdateCheck: j['lastUpdateCheck'] == null
             ? null
             : DateTime.tryParse(j['lastUpdateCheck'] as String),
+        onboardingVersion: j['onboardingVersion'] as int? ?? 0,
+        averageGoal: (j['averageGoal'] as num?)?.toDouble(),
+        courseGoals: {
+          for (final e in ((j['courseGoals'] as Map?) ?? const {}).entries)
+            e.key as String: (e.value as num).toDouble(),
+        },
       );
 
   /// Validates and normalises a user-entered server URL.

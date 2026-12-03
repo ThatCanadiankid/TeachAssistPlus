@@ -314,6 +314,16 @@ void main() {
     await t.pumpWidget(TeachAssistPlusApp(controller: c));
     await _shot(t, 'g5_home_course_gold');
   });
+
+  for (final goal in [87.6, 89.0]) {
+    testWidgets('ring nearly full $goal', (t) async {
+      phone(t);
+      final c = _controller(signedIn: true, theme: 'dark');
+      c.settings = c.settings.copyWith(onboardingVersion: 1, averageGoal: goal);
+      await t.pumpWidget(TeachAssistPlusApp(controller: c));
+      await _shot(t, 'ring_near_${goal.toStringAsFixed(1)}');
+    });
+  }
 }
 
 class _FakeInstaller extends UpdateInstaller {

@@ -159,8 +159,6 @@ class _HeaderCard extends StatelessWidget {
     );
     final courseGoal = AppScope.of(context).courseGoal(course);
     final goalReached = courseGoal != null && percent != null && percent >= courseGoal;
-    final taMark = course.currentMark ?? report?.reportedMark;
-    final differs = ours != null && taMark != null && (ours - taMark).abs() >= 0.05;
     final details = [
       course.code,
       if (course.block != null) 'Block ${course.block}',
@@ -212,7 +210,7 @@ class _HeaderCard extends StatelessWidget {
                 Text(goalCaption(percent, goal),
                     style: TextStyle(color: colors.muted, fontSize: 12, fontWeight: FontWeight.w600)),
               ],
-              if (course.midtermMark != null || course.finalMark != null || differs) ...[
+              if (course.midtermMark != null || course.finalMark != null) ...[
                 const SizedBox(height: 14),
                 Wrap(
                   spacing: 8,
@@ -220,7 +218,6 @@ class _HeaderCard extends StatelessWidget {
                   children: [
                     if (course.midtermMark != null) _InfoChip('Midterm ${course.midtermMark!.round()}%'),
                     if (course.finalMark != null) _InfoChip('Final ${course.finalMark!.round()}%'),
-                    if (differs) _InfoChip('TeachAssist shows ${formatPercent(taMark)}'),
                   ],
                 ),
               ],

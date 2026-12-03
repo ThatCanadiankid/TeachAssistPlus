@@ -242,11 +242,20 @@ class MarkPill extends StatelessWidget {
 
 /// A ring showing a percentage, used for the overall average.
 class MarkRing extends StatelessWidget {
-  const MarkRing({super.key, required this.percent, this.size = 92, this.stroke = 9, this.trackColor, this.child});
+  const MarkRing({
+    super.key,
+    required this.percent,
+    this.size = 92,
+    this.stroke = 9,
+    this.trackColor,
+    this.color = Palette.coral,
+    this.child,
+  });
   final double percent;
   final double size;
   final double stroke;
   final Color? trackColor;
+  final Color color;
   final Widget? child;
 
   @override
@@ -254,17 +263,18 @@ class MarkRing extends StatelessWidget {
         width: size,
         height: size,
         child: CustomPaint(
-          painter: _RingPainter(percent / 100, stroke, trackColor ?? Colors.white24),
+          painter: _RingPainter(percent / 100, stroke, trackColor ?? Colors.white24, color),
           child: Center(child: child),
         ),
       );
 }
 
 class _RingPainter extends CustomPainter {
-  _RingPainter(this.fraction, this.stroke, this.track);
+  _RingPainter(this.fraction, this.stroke, this.track, this.color);
   final double fraction;
   final double stroke;
   final Color track;
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -275,7 +285,7 @@ class _RingPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = stroke;
     final fg = Paint()
-      ..color = Palette.coral
+      ..color = color
       ..style = PaintingStyle.stroke
       ..strokeWidth = stroke
       ..strokeCap = StrokeCap.round;
@@ -284,7 +294,7 @@ class _RingPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_RingPainter old) => old.fraction != fraction;
+  bool shouldRepaint(_RingPainter old) => old.fraction != fraction || old.color != color;
 }
 
 /// Short date like "Dec 1, 10:15".

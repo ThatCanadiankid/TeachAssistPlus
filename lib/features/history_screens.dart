@@ -406,7 +406,8 @@ class _GoalCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.flag_rounded, color: Palette.coral, size: 20),
+              Icon(current != null && current! >= g ? Icons.emoji_events_rounded : Icons.flag_rounded,
+                  color: current != null && current! >= g ? Palette.gold : Palette.coral, size: 20),
               const SizedBox(width: 8),
               Expanded(child: Text(goalCaption(current, g), style: const TextStyle(fontWeight: FontWeight.w700))),
               Icon(Icons.edit_rounded, color: colors.muted, size: 18),
@@ -414,14 +415,6 @@ class _GoalCard extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           GoalTrack(current: current, goal: g),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              Text('50%', style: TextStyle(color: colors.muted, fontSize: 11)),
-              const Spacer(),
-              Text('100%', style: TextStyle(color: colors.muted, fontSize: 11)),
-            ],
-          ),
         ],
       ),
     );

@@ -2,73 +2,51 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app/theme.dart';
 
-/// Lowest point of the goal track. Below a pass the bar would mean little.
-const _trackMin = 50.0;
-
-/// A bar from 50% to 100% filled up to [current], with a tick at [goal],
-/// so you can see how far you are from your goal at a glance.
+/// A bar that fills as [current] approaches [goal]: full means the goal is
+/// reached, and it turns gold.
 class GoalTrack extends StatelessWidget {
   const GoalTrack({
     super.key,
     required this.current,
     required this.goal,
-    this.onDark = false,
     this.height = 10,
   });
 
   final double? current;
   final double goal;
-  final bool onDark;
   final double height;
 
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    final track = onDark ? colors.onStrong.withValues(alpha: 0.15) : colors.track;
-    final tick = onDark ? colors.onStrong : colors.strong;
     final reached = current != null && current! >= goal;
-    double frac(double v) => ((v - _trackMin) / (100 - _trackMin)).clamp(0.0, 1.0);
+    final fraction = current == null || goal <= 0 ? 0.0 : (current! / goal).clamp(0.0, 1.0);
 
-    return LayoutBuilder(
-      builder: (context, box) {
-        final w = box.maxWidth;
-        return SizedBox(
-          height: height + 8,
-          child: Stack(
-            clipBehavior: Clip.none,
-            alignment: Alignment.centerLeft,
-            children: [
-              Container(
-                height: height,
-                decoration: BoxDecoration(color: track, borderRadius: BorderRadius.circular(height)),
+    return Container(
+      height: height,
+      decoration: BoxDecoration(color: colors.track, borderRadius: BorderRadius.circular(height)),
+      alignment: Alignment.centerLeft,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(end: fraction),
+        duration: const Duration(milliseconds: 600),
+        curve: Curves.easeOutCubic,
+        builder: (context, f, _) => FractionallySizedBox(
+          widthFactor: f,
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(height),
+              gradient: LinearGradient(
+                colors: reached
+                    ? const [Palette.goldLight, Palette.gold]
+                    : const [Palette.coralSoft, Palette.coral],
               ),
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 500),
-                curve: Curves.easeOutCubic,
-                height: height,
-                width: current == null ? 0 : w * frac(current!),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(height),
-                  gradient: LinearGradient(
-                    colors: reached
-                        ? const [Color(0xFF7BD3A0), Palette.success]
-                        : const [Palette.coralSoft, Palette.coral],
-                  ),
-                ),
-              ),
-              Positioned(
-                left: (w * frac(goal) - 1.5).clamp(0, w - 3),
-                top: 0,
-                bottom: 0,
-                child: Container(
-                  width: 3,
-                  decoration: BoxDecoration(color: tick, borderRadius: BorderRadius.circular(2)),
-                ),
-              ),
-            ],
+              boxShadow: reached
+                  ? [BoxShadow(color: Palette.gold.withValues(alpha: 0.45), blurRadius: 8)]
+                  : null,
+            ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }

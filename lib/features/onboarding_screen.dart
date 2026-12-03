@@ -11,7 +11,7 @@ import '../data/stats.dart';
 import 'goal_ui.dart';
 import 'login_screen.dart';
 
-enum _Step { welcome, privacy, login, theme, notifications, goal, permissions, done }
+enum _Step { welcome, privacy, login, theme, notifications, permissions, goal, done }
 
 /// First-run setup: welcome, privacy, log in, theme, notifications, goal,
 /// permissions, then "You're all set" with a transition into the app.
@@ -39,8 +39,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> with TickerProvider
         _Step.login,
         _Step.theme,
         _Step.notifications,
-        _Step.goal,
+        // Only for people who said yes to notifications.
         if (!app.isDemo && app.settings.notifyNewMarks && app.passwordRemembered) _Step.permissions,
+        _Step.goal,
         _Step.done,
       ];
 

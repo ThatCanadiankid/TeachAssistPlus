@@ -232,12 +232,12 @@ void main() {
   }
 
   // Setup flow pages: 0 welcome, 1 privacy, 2 login, 3 theme, 4 notifications,
-  // 5 goal, 6 permissions, 7 done.
-  for (final (i, name) in const ['welcome', 'privacy', 'login', 'theme', 'notifications', 'goal', 'permissions', 'done'].indexed) {
+  // 5 permissions (only after saying yes to notifications), 6 goal, 7 done.
+  for (final (i, name) in const ['welcome', 'privacy', 'login', 'theme', 'notifications', 'permissions', 'goal', 'done'].indexed) {
     testWidgets('setup $name', (t) async {
       phone(t);
       final c = _controller(signedIn: i > 2);
-      c.settings = AppSettings(themeMode: 'light', notifyNewMarks: true, averageGoal: i > 5 ? 90 : null);
+      c.settings = AppSettings(themeMode: 'light', notifyNewMarks: true, averageGoal: i > 6 ? 90 : null);
       c.passwordRemembered = true;
       if (i <= 2) c.snapshot = null;
       await t.pumpWidget(AppScope(
@@ -282,6 +282,28 @@ void main() {
     t.state<NavigatorState>(find.byType(Navigator).first)
         .push(MaterialPageRoute<void>(builder: (_) => CourseScreen(course: mhf)));
     await _shot(t, 'g3_course_goal');
+  });
+
+  for (final goal in [80.0, 95.0]) {
+    testWidgets('home goal ring $goal', (t) async {
+      phone(t);
+      final c = _controller(signedIn: true);
+      c.settings = c.settings.copyWith(averageGoal: goal, onboardingVersion: 1);
+      await t.pumpWidget(TeachAssistPlusApp(controller: c));
+      await _shot(t, 'ring_goal_${goal.round()}');
+    });
+  }
+
+  testWidgets('course goal reached', (t) async {
+    phone(t);
+    final c = _controller(signedIn: true);
+    final mhf = c.snapshot!.home.courses.first;
+    c.settings = c.settings.copyWith(onboardingVersion: 1, courseGoals: {mhf.key: 85});
+    await t.pumpWidget(TeachAssistPlusApp(controller: c));
+    await t.pumpAndSettle();
+    t.state<NavigatorState>(find.byType(Navigator).first)
+        .push(MaterialPageRoute<void>(builder: (_) => CourseScreen(course: mhf)));
+    await _shot(t, 'g4_course_goal_reached');
   });
 }
 

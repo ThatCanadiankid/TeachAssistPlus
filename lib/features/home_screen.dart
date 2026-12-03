@@ -188,9 +188,13 @@ class _AverageCard extends StatelessWidget {
     final avg = marks.isEmpty ? null : marks.reduce((a, b) => a + b) / marks.length;
     final onStrong = colors.onStrong;
     final goal = app.settings.averageGoal;
+    final reached = goal != null && avg != null && avg >= goal;
+    // With a goal, the ring fills toward the goal (full = reached, in gold);
+    // without one it fills toward 100%.
+    final ringPercent = avg == null ? 0.0 : (goal == null ? avg : (avg / goal * 100).clamp(0.0, 100.0));
 
     return SizedBox(
-      height: goal == null ? 168 : 214,
+      height: 168,
       child: SoftCard(
         color: colors.strong,
         padding: EdgeInsets.zero,
@@ -233,37 +237,38 @@ class _AverageCard extends StatelessWidget {
                             Text(
                               marks.isEmpty
                                   ? 'No marks posted yet'
+                                  : goal != null
+                                  ? goalCaption(avg, goal)
                                   : 'across ${marks.length} course${marks.length == 1 ? '' : 's'} with marks',
-                              style: TextStyle(color: onStrong.withValues(alpha: 0.7), fontSize: 12),
+                              style: TextStyle(
+                                color: reached ? Palette.goldLight : onStrong.withValues(alpha: 0.7),
+                                fontSize: 12,
+                                fontWeight: goal != null ? FontWeight.w600 : FontWeight.w400,
+                              ),
                             ),
                           ],
                         ),
                       ),
                       if (avg != null)
-                        MarkRing(
-                          percent: avg,
-                          size: 84,
-                          trackColor: onStrong.withValues(alpha: 0.15),
-                          child: Text(
-                            'L${levelForPercent(avg)}',
-                            style: TextStyle(color: onStrong, fontWeight: FontWeight.w700, fontSize: 13),
+                        TweenAnimationBuilder<double>(
+                          tween: Tween(end: ringPercent),
+                          duration: const Duration(milliseconds: 700),
+                          curve: Curves.easeOutCubic,
+                          builder: (context, p, _) => MarkRing(
+                            percent: p,
+                            size: 84,
+                            trackColor: onStrong.withValues(alpha: 0.15),
+                            color: reached ? Palette.gold : Palette.coral,
+                            child: reached
+                                ? const Icon(Icons.emoji_events_rounded, color: Palette.gold, size: 30)
+                                : Text(
+                                    'L${levelForPercent(avg)}',
+                                    style: TextStyle(color: onStrong, fontWeight: FontWeight.w700, fontSize: 13),
+                                  ),
                           ),
                         ),
                     ],
                   ),
-                  if (goal != null) ...[
-                    const SizedBox(height: 14),
-                    GoalTrack(current: avg, goal: goal, onDark: true, height: 8),
-                    const SizedBox(height: 4),
-                    Text(
-                      goalCaption(avg, goal),
-                      style: TextStyle(
-                        color: onStrong.withValues(alpha: 0.8),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
                 ],
               ),
             ),

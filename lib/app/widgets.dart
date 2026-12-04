@@ -312,8 +312,11 @@ class _RingPainter extends CustomPainter {
 
     // Partial ring: light at the start, full colour at the end. The gradient
     // begins a little before the arc so the rounded start cap stays light.
-    final sweep = math.pi * 2 * f;
+    // Rounded ends add half the stroke at each end, so a nearly-full arc
+    // would close up and look full. Always leave a visible gap until the
+    // ring really is full.
     final cap = (stroke / 2) / (r.width / 2);
+    final sweep = math.min(math.pi * 2 * f, math.pi * 2 - cap * 2 - 0.14);
     final fg = Paint()
       ..shader = SweepGradient(
         startAngle: 0,

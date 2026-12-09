@@ -19,6 +19,11 @@ class AppSettings {
     this.onboardingVersion = 0,
     this.averageGoal,
     this.courseGoals = const {},
+    this.aiMode = 'off',
+    this.aiProvider,
+    this.aiModel,
+    this.aiBaseUrl,
+    this.localTier,
   });
 
   static const defaultServerUrl = 'https://ta.yrdsb.ca';
@@ -60,6 +65,20 @@ class AppSettings {
   /// Course key → target mark in percent.
   final Map<String, double> courseGoals;
 
+  /// AI assistant: `off`, `local` (on-device model) or `cloud` (own API key).
+  final String aiMode;
+
+  /// For `cloud`: provider id (see `assistant/providers.dart`), model id, and
+  /// the API address for a custom provider. The key itself is in secure storage.
+  final String? aiProvider;
+  final String? aiModel;
+  final String? aiBaseUrl;
+
+  /// For `local`: `standard` or `lite`.
+  final String? localTier;
+
+  bool get aiEnabled => aiMode != 'off';
+
   bool get needsOnboarding => onboardingVersion < currentOnboardingVersion;
 
   /// Pass `null` for [averageGoal] to clear it; leave it out to keep it.
@@ -75,6 +94,11 @@ class AppSettings {
     int? onboardingVersion,
     Object? averageGoal = _keep,
     Map<String, double>? courseGoals,
+    String? aiMode,
+    String? aiProvider,
+    String? aiModel,
+    String? aiBaseUrl,
+    String? localTier,
   }) =>
       AppSettings(
         serverUrl: serverUrl ?? this.serverUrl,
@@ -88,6 +112,11 @@ class AppSettings {
         onboardingVersion: onboardingVersion ?? this.onboardingVersion,
         averageGoal: identical(averageGoal, _keep) ? this.averageGoal : (averageGoal as num?)?.toDouble(),
         courseGoals: courseGoals ?? this.courseGoals,
+        aiMode: aiMode ?? this.aiMode,
+        aiProvider: aiProvider ?? this.aiProvider,
+        aiModel: aiModel ?? this.aiModel,
+        aiBaseUrl: aiBaseUrl ?? this.aiBaseUrl,
+        localTier: localTier ?? this.localTier,
       );
 
   Map<String, Object?> toJson() => {
@@ -102,6 +131,11 @@ class AppSettings {
         'onboardingVersion': onboardingVersion,
         'averageGoal': averageGoal,
         'courseGoals': courseGoals,
+        'aiMode': aiMode,
+        'aiProvider': aiProvider,
+        'aiModel': aiModel,
+        'aiBaseUrl': aiBaseUrl,
+        'localTier': localTier,
       };
 
   factory AppSettings.fromJson(Map<String, Object?> j) => AppSettings(
@@ -121,6 +155,11 @@ class AppSettings {
           for (final e in ((j['courseGoals'] as Map?) ?? const {}).entries)
             e.key as String: (e.value as num).toDouble(),
         },
+        aiMode: j['aiMode'] as String? ?? 'off',
+        aiProvider: j['aiProvider'] as String?,
+        aiModel: j['aiModel'] as String?,
+        aiBaseUrl: j['aiBaseUrl'] as String?,
+        localTier: j['localTier'] as String?,
       );
 
   /// Validates and normalises a user-entered server URL.

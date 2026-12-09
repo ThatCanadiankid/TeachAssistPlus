@@ -352,3 +352,187 @@ String relativeTime(DateTime t, [DateTime? now]) {
 
 /// Mark for a course: our calculation from the report, else TA's number.
 double? coursePercent(Course c, CourseReport? r) => courseMarkOf(c, r);
+
+// ---------------------------------------------------------------------------
+// Guided pages (setup and the AI assistant wizard)
+// ---------------------------------------------------------------------------
+
+/// A guided step: icon in a soft circle, title, text, content, and buttons pinned at the
+/// bottom.
+class GuidePage extends StatelessWidget {
+  const GuidePage({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.body,
+    this.content,
+    required this.actions,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? body;
+  final Widget? content;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(height: 20),
+                  Container(
+                    width: 64,
+                    height: 64,
+                    decoration: BoxDecoration(color: colors.softFill, borderRadius: BorderRadius.circular(22)),
+                    child: Icon(icon, color: Palette.coral, size: 30),
+                  ),
+                  const SizedBox(height: 22),
+                  Text(title, style: text.headlineSmall),
+                  if (body != null) ...[
+                    const SizedBox(height: 10),
+                    Text(body!, style: text.bodyMedium?.copyWith(color: colors.muted)),
+                  ],
+                  if (content != null) ...[
+                    const SizedBox(height: 24),
+                    content!,
+                  ],
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          for (final (i, a) in actions.indexed) ...[if (i > 0) const SizedBox(height: 4), a],
+        ],
+      ),
+    );
+  }
+}
+
+/// An icon, a bold line and a muted explanation.
+class GuidePoint extends StatelessWidget {
+  const GuidePoint(this.icon, this.title, this.text, {super.key, this.action});
+  final IconData icon;
+  final String title;
+  final String text;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: Palette.coral, size: 22),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 2),
+                Text(text, style: TextStyle(color: colors.muted, fontSize: 13, height: 1.4)),
+                ?action,
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+
+/// A big tappable option on a guided page.
+class ChoiceCard extends StatelessWidget {
+  const ChoiceCard({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.text,
+    this.badge,
+    this.badgeColor,
+    this.selected = false,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String text;
+  final String? badge;
+  final Color? badgeColor;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: SoftCard(
+        onTap: onTap,
+        padding: const EdgeInsets.fromLTRB(16, 16, 12, 16),
+        color: selected ? Color.alphaBlend(Palette.coral.withValues(alpha: 0.12), colors.card) : null,
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(color: colors.softFill, borderRadius: BorderRadius.circular(15)),
+              child: Icon(icon, color: Palette.coral, size: 22),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                      if (badge != null) Pill(badge!, color: badgeColor ?? Palette.success),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(text, style: TextStyle(color: colors.muted, fontSize: 12.5, height: 1.4)),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            Icon(
+              selected ? Icons.check_circle_rounded : Icons.chevron_right_rounded,
+              color: selected ? Palette.coral : colors.muted,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A small coloured label.
+class Pill extends StatelessWidget {
+  const Pill(this.text, {super.key, this.color = Palette.coral});
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(color: color.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(8)),
+        child: Text(text, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700)),
+      );
+}

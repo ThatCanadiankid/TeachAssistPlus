@@ -6,6 +6,7 @@ import '../app/theme.dart';
 import '../app/widgets.dart';
 import '../ta/grade_math.dart';
 import '../ta/models.dart';
+import 'assistant/chat_screen.dart';
 import 'course_screen.dart';
 import 'goal_ui.dart';
 import 'history_screens.dart';
@@ -19,6 +20,40 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
+    final assistant = app.assistant;
+    if (assistant == null) return _scaffold(context, app, null);
+    return ListenableBuilder(
+      listenable: assistant,
+      builder: (context, _) => _scaffold(
+        context,
+        app,
+        assistant.enabled || assistant.downloading
+            ? FloatingActionButton.extended(
+                heroTag: 'assistant',
+                backgroundColor: Palette.coral,
+                foregroundColor: Colors.white,
+                onPressed: () => Navigator.of(context)
+                    .push(MaterialPageRoute<void>(builder: (_) => const AssistantChatScreen())),
+                icon: assistant.downloading
+                    ? SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          value: (assistant.downloadPercent ?? 0) / 100,
+                          strokeWidth: 2.5,
+                          color: Colors.white,
+                          backgroundColor: Colors.white24,
+                        ),
+                      )
+                    : const Icon(Icons.auto_awesome_rounded),
+                label: Text(assistant.downloading ? '${assistant.downloadPercent ?? 0}%' : 'Ask'),
+              )
+            : null,
+      ),
+    );
+  }
+
+  Widget _scaffold(BuildContext context, AppController app, Widget? fab) {
     final snap = app.snapshot;
     final text = Theme.of(context).textTheme;
     final colors = AppColors.of(context);
@@ -30,13 +65,14 @@ class HomeScreen extends StatelessWidget {
     ].join(' · ');
 
     return Scaffold(
+      floatingActionButton: fab,
       body: SafeArea(
         bottom: false,
         child: RefreshIndicator(
           color: Palette.coral,
           onRefresh: app.refresh,
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+            padding: EdgeInsets.fromLTRB(20, 12, 20, fab == null ? 32 : 96),
             physics: const AlwaysScrollableScrollPhysics(),
             children: [
               Row(

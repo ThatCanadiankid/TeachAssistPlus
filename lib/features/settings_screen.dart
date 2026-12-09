@@ -4,6 +4,7 @@ import '../app/app.dart';
 import '../app/theme.dart';
 import '../app/widgets.dart';
 import '../data/settings_store.dart';
+import 'assistant/assistant_settings.dart';
 import 'update_ui.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -60,6 +61,7 @@ class SettingsScreen extends StatelessWidget {
             ),
             if (s.notifyNewMarks && app.passwordRemembered && !app.isDemo) const _BackgroundTile(),
           ]),
+          if (app.assistant != null) _Section('AI assistant', [AssistantSettingsTiles(assistant: app.assistant!)]),
           _Section('Appearance', [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
@@ -122,7 +124,9 @@ class SettingsScreen extends StatelessWidget {
               subtitle: Text(
                 'Unofficial and open source (MIT). Not affiliated with YRDSB or the TeachAssist '
                 'Foundation. Your login and marks only travel between this phone and TeachAssist. '
-                'The app also asks GitHub whether a new version exists; nothing about you is sent.',
+                'The app also asks GitHub whether a new version exists; nothing about you is sent. The optional '
+                'AI assistant either runs on this phone (downloaded once from Hugging Face) or, with your own '
+                'API key, sends your questions to the AI company you chose.',
                 style: TextStyle(color: colors.muted, fontSize: 12.5, height: 1.4),
               ),
             ),

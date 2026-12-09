@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import '../assistant/assistant_controller.dart';
 import '../data/credential_store.dart';
 import '../data/demo_data.dart';
 import '../data/grades_repository.dart';
@@ -52,6 +53,9 @@ class AppController extends ChangeNotifier {
 
   /// Notification / battery permissions.
   final SystemBridge system;
+
+  /// The AI assistant (set up after construction; null in some tests).
+  AssistantController? assistant;
 
   /// Student number of the account that was signed in before setup was
   /// (re)started. If someone else logs in, the old mark history is dropped.
@@ -231,6 +235,7 @@ class AppController extends ChangeNotifier {
       await _session?.logout();
     }
     await scheduleBackground?.call(enabled: false);
+    await assistant?.onSignOut();
     await credentials.clearAll();
     await snapshots.clear();
     await _setSettings(settings.copyWith(demoMode: false));

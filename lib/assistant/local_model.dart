@@ -1,0 +1,159 @@
+/// The on-device AI: download, remove, and chat with tool calling, through
+/// flutter_edge_ai's LiteRT-LM engine. Nothing leaves the phone.
+///
+/// The engine's native library is only loaded when the local AI is actually
+/// used, so phones that can't run it (older than Android 11, or not 64-bit
+/// ARM) can still use the rest of the app.
+library;
+
+import 'dart:async';
+
+import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
+
+import 'backends.dart';
+import 'device_check.dart';
+import 'toolbox.dart';
+
+LiteRtLmVariant variantFor(LocalTier tier) => switch (tier) {
+      LocalTier.standard => LiteRtLmModels.gemma4E2bIt.generic,
+      LocalTier.lite => LiteRtLmModels.qwen3_0_6b.dynamicInt4,
+    };
+
+String _fileOf(LocalTier tier) => variantFor(tier).file.installFilename;
+
+class LocalModelManager {
+  LocalModelManager._();
+  static final instance = LocalModelManager._();
+
+  Future<void>? _init;
+
+  Future<void> ensureInitialized() =>
+      _init ??= FlutterEdgeAi.initialize(inferenceEngines: const [LiteRtLmEngine()]);
+
+  Future<bool> isInstalled(LocalTier tier) async {
+    await ensureInitialized();
+    return FlutterEdgeAi.isModelInstalled(_fileOf(tier));
+  }
+
+  /// Downloads and activates [tier]; removes the other tier if present so
+  /// only one model takes up space.
+  Future<void> download(LocalTier tier, {required void Function(int percent) onProgress, CancelToken? cancel}) async {
+    await ensureInitialized();
+    var builder = FlutterEdgeAi.installModelFromCatalog(variantFor(tier)).withProgress(onProgress);
+    if (cancel != null) builder = builder.withCancelToken(cancel);
+    await builder.install();
+    for (final other in LocalTier.values) {
+      if (other != tier) await _removeQuietly(other);
+    }
+  }
+
+  /// Deletes the downloaded model(s) and frees the space.
+  Future<void> removeAll() async {
+    await ensureInitialized();
+    for (final t in LocalTier.values) {
+      await _removeQuietly(t);
+    }
+  }
+
+  Future<void> _removeQuietly(LocalTier tier) async {
+    try {
+      if (await FlutterEdgeAi.isModelInstalled(_fileOf(tier))) {
+        await FlutterEdgeAi.uninstallModel(_fileOf(tier));
+      }
+    } catch (_) {
+      // Already gone.
+    }
+  }
+}
+
+class LocalBackend extends AssistantBackend {
+  LocalBackend(this.tier);
+  final LocalTier tier;
+
+  @override
+  String get label => '${tierInfo[tier]!.modelName} (on this phone)';
+
+  @override
+  Future<AssistantReply> respond({
+    required String system,
+    required List<ChatTurn> history,
+    required String message,
+    required ToolRunner runTool,
+    void Function(String step)? onStep,
+  }) async {
+    final manager = LocalModelManager.instance;
+    await manager.ensureInitialized();
+    if (!await manager.isInstalled(tier)) {
+      throw const AssistantException('The on-device AI isn\'t downloaded. Set it up again in Settings.');
+    }
+
+    // Small context window: fold the last few turns into the instructions
+    // instead of replaying them as messages.
+    final recent = history.length > 6 ? history.sublist(history.length - 6) : history;
+    final instructions = recent.isEmpty
+        ? system
+        : '$system\n\nRecent conversation:\n${[
+            for (final t in recent) '${t.fromUser ? 'Student' : 'You'}: ${_clip(t.text, 300)}',
+          ].join('\n')}';
+
+    final InferenceModel model;
+    try {
+      model = await FlutterEdgeAi.getActiveModel(defaults: variantFor(tier).runtimeDefaults, maxTokens: 4096);
+    } catch (e) {
+      throw AssistantException('The on-device AI couldn\'t start ($e). Try restarting the app.');
+    }
+    final chat = await model.openChat(
+      tools: [
+        for (final t in toolSpecs) Tool(name: t.name, description: t.description, parameters: t.parameters),
+      ],
+      supportsFunctionCalls: true,
+      systemInstruction: instructions,
+      maxOutputTokens: 700,
+      temperature: 0.3,
+    );
+
+    final steps = <String>[];
+    try {
+      await chat.addQueryChunk(Message.text(text: message, isUser: true));
+      for (var round = 0; round <= maxToolRounds; round++) {
+        final text = StringBuffer();
+        final calls = <FunctionCallResponse>[];
+        await for (final r in chat.generateChatResponseAsync()) {
+          switch (r) {
+            case TextResponse(:final token):
+              text.write(token);
+            case FunctionCallResponse():
+              calls.add(r);
+            case ParallelFunctionCallResponse(calls: final many):
+              calls.addAll(many);
+            case ThinkingResponse():
+              break;
+          }
+        }
+        if (calls.isEmpty) {
+          // Small models sometimes leave their reasoning inline.
+          final answer = text.toString().replaceAll(RegExp(r'<think>[\s\S]*?(</think>|$)'), '').trim();
+          if (answer.isEmpty) throw const AssistantException('The on-device AI gave an empty answer. Try rephrasing.');
+          return AssistantReply(answer, steps);
+        }
+        if (round == maxToolRounds) break;
+        for (final call in calls) {
+          final outcome = await runTool(call.name, call.args.cast<String, Object?>());
+          if (outcome.step.isNotEmpty) {
+            steps.add(outcome.step);
+            onStep?.call(outcome.step);
+          }
+          await chat.addQueryChunk(
+            Message.toolResponse(toolName: call.name, response: outcome.result, toolCallId: call.id),
+          );
+        }
+      }
+      throw const AssistantException('The AI went in circles looking things up. Try asking more simply.');
+    } finally {
+      await chat.close();
+    }
+  }
+}
+
+String _clip(String s, int n) => s.length <= n ? s : '${s.substring(0, n)}…';

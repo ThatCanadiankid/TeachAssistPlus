@@ -8,10 +8,11 @@ import '../app/app_controller.dart';
 import '../app/theme.dart';
 import '../app/widgets.dart';
 import '../data/stats.dart';
+import 'assistant/setup_screen.dart';
 import 'goal_ui.dart';
 import 'login_screen.dart';
 
-enum _Step { welcome, privacy, login, theme, notifications, permissions, goal, done }
+enum _Step { welcome, privacy, login, theme, notifications, permissions, goal, assistant, done }
 
 /// First-run setup: welcome, privacy, log in, theme, notifications, goal,
 /// permissions, then "You're all set" with a transition into the app.
@@ -42,6 +43,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> with TickerProvider
         // Only for people who said yes to notifications.
         if (!app.isDemo && app.settings.notifyNewMarks && app.passwordRemembered) _Step.permissions,
         _Step.goal,
+        if (app.assistant != null) _Step.assistant,
         _Step.done,
       ];
 
@@ -145,6 +147,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> with TickerProvider
         _Step.notifications => _NotificationsPage(onNext: () => _go(1)),
         _Step.goal => _GoalPage(onNext: () => _go(1)),
         _Step.permissions => _PermissionsPage(onNext: () => _go(1)),
+        _Step.assistant => _AssistantPage(onNext: () => _go(1)),
         _Step.done => _DonePage(onFinish: _finish),
       };
 }
@@ -152,66 +155,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> with TickerProvider
 // ---------------------------------------------------------------------------
 // Page scaffolding
 // ---------------------------------------------------------------------------
-
-/// Icon in a soft circle, title, text, content, and buttons pinned at the
-/// bottom.
-class _StepPage extends StatelessWidget {
-  const _StepPage({
-    required this.icon,
-    required this.title,
-    this.body,
-    this.content,
-    required this.actions,
-  });
-
-  final IconData icon;
-  final String title;
-  final String? body;
-  final Widget? content;
-  final List<Widget> actions;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = AppColors.of(context);
-    final text = Theme.of(context).textTheme;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const SizedBox(height: 20),
-                  Container(
-                    width: 64,
-                    height: 64,
-                    decoration: BoxDecoration(color: colors.softFill, borderRadius: BorderRadius.circular(22)),
-                    child: Icon(icon, color: Palette.coral, size: 30),
-                  ),
-                  const SizedBox(height: 22),
-                  Text(title, style: text.headlineSmall),
-                  if (body != null) ...[
-                    const SizedBox(height: 10),
-                    Text(body!, style: text.bodyMedium?.copyWith(color: colors.muted)),
-                  ],
-                  if (content != null) ...[
-                    const SizedBox(height: 24),
-                    content!,
-                  ],
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          for (final (i, a) in actions.indexed) ...[if (i > 0) const SizedBox(height: 4), a],
-        ],
-      ),
-    );
-  }
-}
 
 // ---------------------------------------------------------------------------
 // Pages
@@ -267,17 +210,17 @@ class _PrivacyPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _StepPage(
+    return GuidePage(
       icon: Icons.shield_outlined,
       title: 'Your data stays yours',
       content: Column(
         children: [
-          const _Point(Icons.cloud_off_rounded, 'No servers',
+          const GuidePoint(Icons.cloud_off_rounded, 'No servers',
               'The app talks straight to TeachAssist. It also asks GitHub if there\'s a new version; nothing about you is sent.'),
-          const _Point(Icons.lock_outline_rounded, 'Encrypted on your phone',
+          const GuidePoint(Icons.lock_outline_rounded, 'Encrypted on your phone',
               'Your password is only saved if you choose "Remember me", encrypted with a key that never leaves this phone.'),
-          const _Point(Icons.block_rounded, 'No ads, no tracking', 'No analytics, no ads, nothing sold.'),
-          _Point(
+          const GuidePoint(Icons.block_rounded, 'No ads, no tracking', 'No analytics, no ads, nothing sold.'),
+          GuidePoint(
             Icons.code_rounded,
             'Free and open source',
             'MIT licensed. Anyone can read exactly what the app does.',
@@ -290,45 +233,11 @@ class _PrivacyPage extends StatelessWidget {
               child: const Text('View the code on GitHub'),
             ),
           ),
-          const _Point(Icons.info_outline_rounded, 'Unofficial',
+          const GuidePoint(Icons.info_outline_rounded, 'Unofficial',
               'Made by students. Not affiliated with YRDSB or the TeachAssist Foundation.'),
         ],
       ),
       actions: [FilledButton(onPressed: onNext, child: const Text('Sounds good'))],
-    );
-  }
-}
-
-class _Point extends StatelessWidget {
-  const _Point(this.icon, this.title, this.text, {this.action});
-  final IconData icon;
-  final String title;
-  final String text;
-  final Widget? action;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = AppColors.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: Palette.coral, size: 22),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-                const SizedBox(height: 2),
-                Text(text, style: TextStyle(color: colors.muted, fontSize: 13, height: 1.4)),
-                ?action,
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -341,7 +250,7 @@ class _LoginPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     if (app.auth == AuthState.signedIn) {
-      return _StepPage(
+      return GuidePage(
         icon: Icons.verified_user_outlined,
         title: app.isDemo ? 'Using the demo' : 'You\'re logged in',
         body: app.isDemo
@@ -353,7 +262,7 @@ class _LoginPage extends StatelessWidget {
         ],
       );
     }
-    return _StepPage(
+    return GuidePage(
       icon: Icons.login_rounded,
       title: 'Log in to TeachAssist',
       body: 'Use your YRDSB TeachAssist student number and password.',
@@ -372,7 +281,7 @@ class _ThemePage extends StatelessWidget {
     final app = AppScope.of(context);
     final current = app.settings.themeMode;
     void pick(String mode) => app.updateSettings(app.settings.copyWith(themeMode: mode));
-    return _StepPage(
+    return GuidePage(
       icon: Icons.palette_outlined,
       title: 'Pick a look',
       body: 'You can change this later in Settings.',
@@ -465,7 +374,7 @@ class _NotificationsPage extends StatelessWidget {
     }
 
     if (app.isDemo) {
-      return _StepPage(
+      return GuidePage(
         icon: Icons.notifications_none_rounded,
         title: 'Notifications',
         body: 'The demo has no real marks, so there\'s nothing to notify you about. '
@@ -474,7 +383,7 @@ class _NotificationsPage extends StatelessWidget {
       );
     }
     if (!app.passwordRemembered) {
-      return _StepPage(
+      return GuidePage(
         icon: Icons.notifications_off_outlined,
         title: 'Notifications need "Remember me"',
         body: 'To check for new marks while the app is closed, it has to log in by itself, and that needs '
@@ -483,7 +392,7 @@ class _NotificationsPage extends StatelessWidget {
         actions: [FilledButton(onPressed: () => choose(false), child: const Text('Continue'))],
       );
     }
-    return _StepPage(
+    return GuidePage(
       icon: Icons.notifications_active_outlined,
       title: 'Know when new marks arrive?',
       body: 'Every 30 minutes during the day (7 AM to 11 PM), the app quietly checks your course list on '
@@ -514,7 +423,7 @@ class _GoalPageState extends State<_GoalPage> {
     final current = snap == null ? null : semesterAverage(snap, at: DateTime.now());
     final goal = _goal ?? app.settings.averageGoal ?? 85;
     final colors = AppColors.of(context);
-    return _StepPage(
+    return GuidePage(
       icon: Icons.flag_outlined,
       title: 'Got an average goal?',
       body: 'Set a target for your semester average and the app will show how close you are. '
@@ -548,6 +457,65 @@ class _GoalPageState extends State<_GoalPage> {
           child: const Text('No goal for now'),
         ),
       ],
+    );
+  }
+}
+
+class _AssistantPage extends StatelessWidget {
+  const _AssistantPage({required this.onNext});
+  final VoidCallback onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    final a = AppScope.of(context).assistant!;
+    return ListenableBuilder(
+      listenable: a,
+      builder: (context, _) {
+        if (a.enabled || a.downloading) {
+          return GuidePage(
+            icon: Icons.auto_awesome_rounded,
+            title: a.enabled ? 'Your AI assistant is on' : 'Your AI assistant is downloading',
+            body: a.enabled
+                ? 'It uses ${a.description}. You can change or remove it any time in Settings.'
+                : 'It\'s ${a.downloadPercent ?? 0}% done and turns on by itself when it finishes.',
+            actions: [
+              FilledButton(onPressed: onNext, child: Text(a.enabled ? 'Keep it on' : 'Continue')),
+              TextButton(
+                onPressed: () async {
+                  if (a.downloading) a.cancelDownload();
+                  await a.turnOff();
+                  onNext();
+                },
+                child: Text(a.enabled ? 'Turn it off' : 'Cancel the download'),
+              ),
+            ],
+          );
+        }
+        return GuidePage(
+          icon: Icons.auto_awesome_rounded,
+          title: 'Want an AI assistant?',
+          body: 'Ask things like "How much could my next test pull up my math mark?" It reads your marks and '
+              'does the math for you. It\'s optional, and you can turn it off or remove it any time in Settings.',
+          content: const Column(
+            children: [
+              GuidePoint(Icons.phone_android_rounded, 'Free and private',
+                  'Can run entirely on your phone after a one-time download. Nothing you ask leaves it.'),
+              GuidePoint(Icons.key_rounded, 'Or use your own API key',
+                  'If you have a key from an AI company, you can use that instead.'),
+            ],
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () async {
+                await openAssistantSetup(context, fromOnboarding: true);
+                onNext();
+              },
+              child: const Text('Set it up'),
+            ),
+            TextButton(onPressed: onNext, child: const Text('Not now')),
+          ],
+        );
+      },
     );
   }
 }
@@ -600,7 +568,7 @@ class _PermissionsPageState extends State<_PermissionsPage> with WidgetsBindingO
     final system = AppScope.of(context).system;
     final colors = AppColors.of(context);
     final allDone = _notifications && _background;
-    return _StepPage(
+    return GuidePage(
       icon: Icons.verified_outlined,
       title: 'Two quick permissions',
       body: 'So notifications can actually reach you.',
@@ -732,6 +700,7 @@ class _DonePageState extends State<_DonePage> with SingleTickerProviderStateMixi
       switch (s.themeMode) { 'light' => 'Light theme', 'dark' => 'Dark theme', _ => 'System theme' },
       app.isDemo ? 'Demo account' : (s.notifyNewMarks && app.passwordRemembered ? 'Notifications on' : 'Notifications off'),
       if (s.averageGoal != null) 'Goal ${formatPercent(s.averageGoal!).replaceAll('.0%', '%')}',
+      if (s.aiEnabled) 'AI assistant on' else if (app.assistant?.downloading ?? false) 'AI downloading',
     ];
 
     return Padding(

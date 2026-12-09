@@ -6,6 +6,7 @@
       "Meet the AI assistant: ask things like \"How much could my next math test pull up my grade?\" It reads your marks and does the math, and tells you when it can't know something for sure.",
       "Run it free on your phone (a one-time download, checked against your phone first) or with your own API key from Claude, OpenRouter, Gemini, Groq or OpenAI.",
       "It remembers things you tell it, like how a teacher weighs tests. See and delete those notes any time.",
+      "Ask it what TeachAssist's weights mean: it works out how much each test or quiz really counts toward your mark.",
       "It's optional: set it up from Settings or the new setup step, and turn it off or delete everything with one tap."
     ]
   },

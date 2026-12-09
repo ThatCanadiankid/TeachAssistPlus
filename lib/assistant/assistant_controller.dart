@@ -25,7 +25,7 @@ abstract class LocalModels {
   Future<bool> isInstalled(LocalTier tier);
   Future<void> download(LocalTier tier, {required void Function(int percent) onProgress, CancelToken? cancel});
   Future<void> removeAll();
-  AssistantBackend backend(LocalTier tier);
+  AssistantBackend backend(LocalTier tier, {bool thinkHarder = false});
 }
 
 class _EdgeLocalModels implements LocalModels {
@@ -38,7 +38,7 @@ class _EdgeLocalModels implements LocalModels {
   @override
   Future<void> removeAll() => LocalModelManager.instance.removeAll();
   @override
-  AssistantBackend backend(LocalTier tier) => LocalBackend(tier);
+  AssistantBackend backend(LocalTier tier, {bool thinkHarder = false}) => LocalBackend(tier, thinkHarder: thinkHarder);
 }
 
 class AssistantController extends ChangeNotifier {
@@ -107,16 +107,20 @@ class AssistantController extends ChangeNotifier {
   // Setup
   // -------------------------------------------------------------------------
 
-  AssistantBackend _cloudBackend(AiProvider p, String key, String model, String? baseUrl) =>
+  AssistantBackend _cloudBackend(AiProvider p, String key, String model, String? baseUrl, {bool thinkHarder = false}) =>
       p.api == ProviderApi.anthropic
-          ? AnthropicBackend(apiKey: key, model: model, client: httpClient)
+          ? AnthropicBackend(apiKey: key, model: model, thinkHarder: thinkHarder, client: httpClient)
           : OpenAiCompatibleBackend(
               providerName: p.name,
               baseUrl: (p.isCustom ? baseUrl : p.baseUrl) ?? '',
               apiKey: key,
               model: model,
+              thinkHarder: thinkHarder,
               client: httpClient,
             );
+
+  /// Think longer before answering (Settings → AI assistant).
+  Future<void> setThinkHarder(bool on) => app.updateSettings(app.settings.copyWith(aiThinkHarder: on));
 
   /// Sends a tiny request to check the key and model work. Throws an
   /// [AssistantException] with a readable message if not.
@@ -253,13 +257,14 @@ class AssistantController extends ChangeNotifier {
   // -------------------------------------------------------------------------
 
   Future<AssistantBackend> _backend() async {
-    if (isLocal) return local.backend(localTier);
+    final think = app.settings.aiThinkHarder;
+    if (isLocal) return local.backend(localTier, thinkHarder: think);
     final p = provider;
     final key = await credentials.aiKey();
     if (p == null || key == null || key.isEmpty) {
       throw const AssistantException('Your API key is missing. Set the assistant up again in Settings.');
     }
-    return _cloudBackend(p, key, app.settings.aiModel ?? p.defaultModel ?? '', app.settings.aiBaseUrl);
+    return _cloudBackend(p, key, app.settings.aiModel ?? p.defaultModel ?? '', app.settings.aiBaseUrl, thinkHarder: think);
   }
 
   Future<void> send(String text) async {
@@ -267,7 +272,15 @@ class AssistantController extends ChangeNotifier {
     if (q.isEmpty || busy) return;
     final history = [
       for (final e in entries.length > 10 ? entries.sublist(entries.length - 10) : entries)
-        ChatTurn(fromUser: e.fromUser, text: e.text),
+        ChatTurn(
+          fromUser: e.fromUser,
+          text: e.context == null ? e.text : '${e.text}\n[App results behind this answer: ${e.context}]',
+        ),
+    ];
+    // What the last answer was worked out from, for follow-ups.
+    final lastAnswer = entries.where((e) => !e.fromUser).lastOrNull;
+    final previous = [
+      for (final c in lastAnswer?.calls ?? const <Map<String, Object?>>[]) ?PlannedCall.fromJson(c),
     ];
     entries = [...entries, ChatEntry(fromUser: true, text: q, at: _now())];
     busy = true;
@@ -278,9 +291,13 @@ class AssistantController extends ChangeNotifier {
     final toolbox = Toolbox(snapshot: () => app.snapshot, settings: () => app.settings, memory: memory, clock: _now);
     // Everything the tools returned this turn: the only source of numbers.
     final evidence = <Map<String, Object?>>[];
+    final calls = <PlannedCall>[];
     Future<ToolOutcome> runTool(String name, Map<String, Object?> args) async {
       final outcome = await toolbox.run(name, args);
       evidence.add(outcome.result);
+      if (followableTools.contains(name) && !outcome.isError && outcome.result['error'] == null) {
+        calls.add(PlannedCall(name, args));
+      }
       return outcome;
     }
 
@@ -304,7 +321,8 @@ class AssistantController extends ChangeNotifier {
       //    sees them, so it has the right numbers in front of it.
       final steps = <String>[];
       final grounded = <(String, Map<String, Object?>)>[];
-      for (final call in planCalls(q, app.snapshot, now: _now(), courseGoals: app.settings.courseGoals)) {
+      final plan = planCalls(q, app.snapshot, now: _now(), courseGoals: app.settings.courseGoals, previous: previous);
+      for (final call in plan) {
         final outcome = await runTool(call.tool, call.args);
         grounded.add((call.tool, outcome.result));
         if (outcome.step.isNotEmpty && !steps.contains(outcome.step)) {
@@ -312,7 +330,9 @@ class AssistantController extends ChangeNotifier {
           addStep(outcome.step);
         }
       }
-      final message = grounded.isEmpty ? q : '$q\n\n${groundingNote(grounded)}';
+      final message = grounded.isEmpty
+          ? q
+          : '$q\n\n${groundingNote(grounded, followUp: plan.any((c) => c.followUp))}';
 
       var reply = await backend.respond(
         system: system,
@@ -359,7 +379,21 @@ class AssistantController extends ChangeNotifier {
               );
       }
       reply = AssistantReply(reply.text, [...steps, ...reply.steps.where((s) => !steps.contains(s))]);
-      entries = [...entries, ChatEntry(fromUser: false, text: reply.text, at: _now(), steps: reply.steps)];
+      final behind = [
+        for (final e in evidence)
+          if (e['answer'] case final String a) a,
+      ];
+      entries = [
+        ...entries,
+        ChatEntry(
+          fromUser: false,
+          text: reply.text,
+          at: _now(),
+          steps: reply.steps,
+          context: behind.isEmpty ? null : behind.join(' '),
+          calls: [for (final c in calls) c.toJson()],
+        ),
+      ];
       await memory.saveChat(entries);
       facts = await memory.facts();
     } on AssistantException catch (e) {

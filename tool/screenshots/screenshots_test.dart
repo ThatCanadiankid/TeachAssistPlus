@@ -560,5 +560,5 @@ class _ShotLocal implements LocalModels {
   Future<void> removeAll() async {}
 
   @override
-  AssistantBackend backend(LocalTier tier) => throw UnimplementedError();
+  AssistantBackend backend(LocalTier tier, {bool thinkHarder = false}) => throw UnimplementedError();
 }

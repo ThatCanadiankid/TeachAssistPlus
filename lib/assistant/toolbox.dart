@@ -7,6 +7,8 @@
 /// ask the student, or give a range and say it's uncertain.
 library;
 
+import 'dart:math' as math;
+
 import '../data/changes.dart' show courseMarkOf;
 import '../data/settings_store.dart';
 import '../data/stats.dart';
@@ -75,9 +77,25 @@ const toolSpecs = <ToolSpec>[
         },
         'total_weight_percent': {
           'type': 'number',
-          'description': 'Only if the student says how much it is worth: the assessment\'s share of the term work in percent.',
+          'description': 'Only if the student says how much of their mark it is worth, as a percentage '
+              '(e.g. "worth 15% of my mark" → 15).',
+        },
+        'teachassist_weight': {
+          'type': 'number',
+          'description': 'Only if the student gives the weight number TeachAssist shows (summed over categories, '
+              'e.g. "it\'s weighted 50 like the others" → 50). This is NOT a percentage.',
         },
       },
+      'required': ['course'],
+    },
+  ),
+  ToolSpec(
+    'explain_weights',
+    'Explains what TeachAssist\'s weight numbers mean in a course and how much each assessment and each kind '
+        '(test, quiz...) really counts toward the mark. Use for any question about weights or "how much is it worth".',
+    {
+      'type': 'object',
+      'properties': {'course': _courseParam},
       'required': ['course'],
     },
   ),
@@ -125,6 +143,8 @@ const toolSpecs = <ToolSpec>[
 String _pct(double? v) => v == null ? 'n/a' : '${v.toStringAsFixed(1)}%';
 double _round1(double v) => (v * 10).round() / 10;
 String _p1(num v) => '${v.toStringAsFixed(1)}%';
+
+String _num(num v) => v % 1 == 0 ? '${v.toInt()}' : v.toStringAsFixed(1);
 
 /// A score or target as the student would say it: "100%", "87.5%".
 String _p0(num v) => v % 1 == 0 ? '${v.toInt()}%' : '${v.toStringAsFixed(1)}%';
@@ -181,6 +201,7 @@ class Toolbox {
         'get_course' => _withCourse(args, 'Looked at', _course),
         'what_if' => _withCourse(args, 'Worked out what-ifs for', (c, r) => _whatIf(c, r, args)),
         'needed_on_final' => _withCourse(args, 'Worked out the final exam for', (c, r) => _neededOnFinal(c, r, args)),
+        'explain_weights' => _withCourse(args, 'Worked out how weights count in', _explainWeights),
         'remember' => await _remember(args),
         'forget' => await _forget(args),
         _ => ToolOutcome({'error': 'Unknown tool "$name".'}, 'Tried an unknown tool', isError: true),
@@ -296,6 +317,8 @@ class Toolbox {
       'mark': _markText(course, r),
       if (looksLikeLevel(course.currentMarkText ?? r.reportedMarkText))
         'note': 'The teacher shows levels; percentages are calculated from the marks and are approximate.',
+      'weights_note': 'TeachAssist weights are points within each category, not percentages. counts_for is how '
+          'much each assessment really counts toward the current mark.',
       'categories': [
         for (final c in r.categories)
           {
@@ -313,6 +336,8 @@ class Toolbox {
             'name': a.name,
             'kind': kindOf(a.name).name,
             if (a.isPending) 'status': 'not marked yet',
+            if (weightsOf(a).isNotEmpty)
+              'counts_for': '${_round1(shareOfMark(r, weightsOf(a), included: true) * 100)}% of the current mark',
             'marks': {
               for (final m in a.marks)
                 m.categoryKey: m.status == MarkStatus.counted && m.percent != null
@@ -338,6 +363,7 @@ class Toolbox {
     final scores = scoresArg(args['scores']) ?? const [100.0, 90.0, 80.0, 70.0, 60.0, 50.0];
     final pattern = assessmentPattern(r, kind);
     final statedShare = numArg(args['total_weight_percent']);
+    final taWeight = numArg(args['teachassist_weight']);
     final name = course.displayName;
     final noun = _noun(kind);
 
@@ -352,22 +378,41 @@ class Toolbox {
               },
         ];
 
+    final semAvg = semesterAverage(s, at: _now());
     final base = {
       'course': '${course.code} ${course.displayName}',
       'current_mark': current == null ? null : _round1(current),
-      'current_semester_average': semesterAverage(s, at: _now()) == null ? null : _round1(semesterAverage(s, at: _now())!),
+      'current_semester_average': semAvg == null ? null : _round1(semAvg),
     };
+    String answer(List<Map<String, Object?>> results, Map<String, double> weights, String assumption) =>
+        _whatIfAnswer(name, noun, current, semAvg, results, assumption, _round1(shareOfMark(r, weights) * 100))!;
+    final mix = pattern.typicalWeights.isNotEmpty ? pattern.typicalWeights : overallMix(r);
 
-    // The student told us how much it's worth: spread that share over the
-    // categories this kind of assessment usually covers (or K/T/C/A).
-    if (statedShare != null) {
-      final weights = _weightsForShare(r, pattern, statedShare);
+    // The student gave TeachAssist's own weight number: spread it across the
+    // categories like a usual one of this kind.
+    if (taWeight != null && taWeight > 0 && mix.isNotEmpty) {
+      final mixTotal = AssessmentPattern.total(mix);
+      final weights = {for (final e in mix.entries) e.key: e.value * taWeight / mixTotal};
       final results = rows(weights);
       return ToolOutcome({
         ...base,
-        'assumption': 'Worth $statedShare% of term work, as the student said.',
+        'assumption': 'TeachAssist weight ${_num(taWeight)} in total, split across categories like past ${noun}s.',
+        'next_counts_for_percent_of_mark': _round1(shareOfMark(r, weights) * 100),
         'results': results,
-        'answer': _whatIfAnswer(name, noun, current, results, 'it\'s worth ${statedShare.toStringAsFixed(statedShare % 1 == 0 ? 0 : 1)}% of your term work'),
+        'answer': answer(results, weights, 'its TeachAssist weight is ${_num(taWeight)}, split like your past ${noun}s'),
+      }, '');
+    }
+
+    // The student told us how much it's worth: spread that share over the
+    // categories this kind of assessment usually covers (or K/T/C/A).
+    if (statedShare != null && statedShare > 0) {
+      final weights = weightsForShare(r, mix, statedShare);
+      final results = rows(weights);
+      return ToolOutcome({
+        ...base,
+        'assumption': 'Counts for ${_p0(statedShare)} of the mark, as the student said.',
+        'results': results,
+        'answer': answer(results, weights, 'it counts for ${_p0(statedShare)} of your mark'),
       }, '');
     }
 
@@ -409,8 +454,9 @@ class Toolbox {
           'pattern': 'one_example',
           'instruction': 'Only one past ${kind.name} to go on, so mention the estimate assumes the next one is '
               'weighted like "${sampleNames.single}".',
+          'next_counts_for_percent_of_mark': _round1(shareOfMark(r, pattern.typicalWeights) * 100),
           'results': results,
-          'answer': _whatIfAnswer(name, noun, current, results, 'it\'s weighted like "${sampleNames.single}", your only past $noun'),
+          'answer': answer(results, pattern.typicalWeights, 'it\'s weighted like "${sampleNames.single}", your only past $noun'),
         }, '');
       case WeightPattern.regular:
         final results = rows(pattern.typicalWeights);
@@ -418,25 +464,43 @@ class Toolbox {
           ...base,
           'pattern': 'regular',
           'assumption': 'Weighted like a typical past ${kind.name} (${sampleNames.length} examples).',
+          'next_counts_for_percent_of_mark': _round1(shareOfMark(r, pattern.typicalWeights) * 100),
           'results': results,
-          'answer': _whatIfAnswer(name, noun, current, results, 'it\'s weighted like your past ${noun}s'),
+          'answer': answer(results, pattern.typicalWeights, 'it\'s weighted like your past ${noun}s'),
         }, '');
     }
   }
 
   /// A ready-to-say answer, so even a small model has the right numbers.
-  String? _whatIfAnswer(String name, String noun, double? current, List<Map<String, Object?>> rows, String assumption) {
+  String? _whatIfAnswer(
+    String name,
+    String noun,
+    double? current,
+    double? semAvg,
+    List<Map<String, Object?>> rows,
+    String assumption,
+    double countsFor,
+  ) {
     if (rows.isEmpty) return null;
-    final from = current == null ? '' : ' from ${_p1(current)}';
+    String avgPart(Map<String, Object?> r, {bool short = false}) {
+      final a = r['semester_average'] as num?;
+      if (a == null || semAvg == null || (a - (r['course_mark']! as num)).abs() < 0.05) return '';
+      return short ? '; average ${_p1(a)}' : ', and your semester average from ${_p1(_round1(semAvg))} to ${_p1(a)}';
+    }
+
+    final why = ' This assumes $assumption, so it counts for about ${_p1(countsFor)} of your mark.';
     if (rows.length == 1) {
       final r = rows.single;
+      final from = current == null ? '' : ' from ${_p1(_round1(current))}';
       return 'If you get ${_p0(r['score']! as num)} on your next $noun in $name, your mark would go$from to '
-          '${_p1(r['course_mark']! as num)} (${_change(r['change']! as num)}). This assumes $assumption.';
+          '${_p1(r['course_mark']! as num)} (${_change(r['change']! as num)})${avgPart(r)}.$why';
     }
     final list = [
-      for (final r in rows) '${_p0(r['score']! as num)} → ${_p1(r['course_mark']! as num)} (${_change(r['change']! as num)})',
+      for (final r in rows)
+        '${_p0(r['score']! as num)} → ${_p1(r['course_mark']! as num)} (${_change(r['change']! as num)}${avgPart(r, short: true)})',
     ].join(', ');
-    return 'Your $name mark is ${current == null ? 'not shown' : _p1(current)}. On your next $noun: $list. This assumes $assumption.';
+    final avg = semAvg == null ? '' : ' (semester average ${_p1(_round1(semAvg))})';
+    return 'Your $name mark is ${current == null ? 'not shown' : _p1(_round1(current))}$avg. On your next $noun: $list.$why';
   }
 
   String _rangeText(List<Map<String, Object?>> light, List<Map<String, Object?>> heavy, double? current) {
@@ -452,26 +516,99 @@ class Toolbox {
     return '${parts.join('; ')}${current == null ? '' : ' (you\'re at ${_p1(current)} now)'}.';
   }
 
-  /// Category weights for an assessment worth [share]% of the term work.
-  Map<String, double> _weightsForShare(CourseReport r, AssessmentPattern pattern, double share) {
-    // Which categories, in what proportion: the usual ones for this kind,
-    // else the four achievement categories evenly.
-    var mix = pattern.typicalWeights;
-    if (mix.isEmpty) {
-      mix = {
-        for (final c in r.categories)
-          if (const {'K', 'T', 'C', 'A'}.contains(c.key) && (c.weight ?? 0) > 0) c.key: 1.0,
-      };
+  ToolOutcome _explainWeights(Course course, CourseReport? report) {
+    final na = _unavailable(course, report);
+    if (na != null) return ToolOutcome({'course': course.code, ...na}, '');
+    final r = report!;
+    final name = course.displayName;
+    final totals = categoryWeightTotals(r);
+    final cats = [for (final c in r.categories) if ((c.weight ?? 0) > 0) c];
+    final allWeight = cats.fold(0.0, (t, c) => t + c.weight!);
+    final empty = [for (final c in cats) if ((totals[c.key] ?? 0) <= 0) c];
+    final emptyPercent = allWeight == 0 ? 0.0 : empty.fold(0.0, (t, c) => t + c.weight!) / allWeight * 100;
+    final markCounts = weightsAreMarkCounts(r);
+
+    final rows = [
+      for (final a in r.assessments)
+        if (weightsOf(a) case final w when w.isNotEmpty)
+          (
+            a: a,
+            kind: kindOf(a.name),
+            total: AssessmentPattern.total(w),
+            now: shareOfMark(r, w, included: true) * 100,
+            ofCourse: shareOfMark(r, w, included: true, ofFinal: true) * 100,
+          ),
+    ];
+    String range(Iterable<double> xs, String Function(num) f) {
+      final lo = xs.reduce(math.min);
+      final hi = xs.reduce(math.max);
+      return (hi - lo).abs() < 0.05 ? f(lo) : '${f(lo).replaceAll('%', '')}–${f(hi)}';
     }
-    final mixTotal = AssessmentPattern.total(mix);
-    // Existing weight in each category, so the new assessment ends up being
-    // `share` percent of all term work.
-    final termWeight = r.assessments
-        .expand((a) => a.marks)
-        .where((m) => m.countsTowardMark && mix.containsKey(m.categoryKey))
-        .fold(0.0, (t, m) => t + m.weight);
-    final total = share >= 100 ? termWeight : termWeight * share / (100 - share);
-    return {for (final e in mix.entries) e.key: total * e.value / mixTotal};
+
+    final kinds = [
+      for (final k in AssessmentKind.values)
+        if (rows.where((x) => x.kind == k).toList() case final group when group.isNotEmpty)
+          (
+            kind: k,
+            count: group.length,
+            weights: range(group.map((x) => x.total), (v) => v.round().toString()),
+            now: range(group.map((x) => x.now), (v) => _p1(_round1(v.toDouble()))),
+            next: assessmentPattern(r, k).typicalWeights.isEmpty
+                ? null
+                : _round1(shareOfMark(r, assessmentPattern(r, k).typicalWeights) * 100),
+          ),
+    ];
+
+    final catText = [for (final c in cats) '${c.name} ${_p0(_round1(c.weight! * 100))}'].join(', ');
+    final kindText = [
+      for (final k in kinds)
+        if (k.kind != AssessmentKind.other)
+          'a ${_noun(k.kind)} (total weight ${k.weights}) counts for about ${k.now} of your mark',
+    ];
+    final answer = StringBuffer(
+        'In $name, TeachAssist\'s weights are points, not percentages: each one only counts against the other '
+        'weights in the same category, and the categories count $catText.');
+    if (markCounts) {
+      answer.write(' Your teacher uses the number of marks as the weight, so every mark counts the same within a category.');
+    }
+    if (kindText.isNotEmpty) {
+      answer.write(' Right now ${kindText.join('; ')}.');
+    }
+    if (empty.isNotEmpty) {
+      answer.write(' ${empty.map((c) => '${c.name} (${_p0(_round1(c.weight! * 100))})').join(' and ')} '
+          '${empty.length == 1 ? 'has' : 'have'} no marks yet, so your mark only covers the other '
+          '${_p0(_round1(100 - emptyPercent))} for now.');
+    }
+    answer.write(' Each new assessment makes the earlier ones count a little less.');
+
+    return ToolOutcome({
+      'course': '${course.code} ${course.displayName}',
+      'answer': answer.toString(),
+      'how_weights_work': 'A weight is points within one category. Category average = sum(score% × weight) / '
+          'sum(weight). Course mark = categories combined by their percentages, leaving out categories with no marks.',
+      'category_percentages': {for (final c in cats) c.name: _round1(c.weight! * 100)},
+      'weight_is_number_of_marks': markCounts,
+      if (empty.isNotEmpty) 'categories_without_marks_percent': _round1(emptyPercent),
+      'by_kind': [
+        for (final k in kinds)
+          {
+            'kind': k.kind.name,
+            'count': k.count,
+            'total_weight': k.weights,
+            'counts_for_now': k.now,
+            if (k.next != null) 'next_one_would_count_for_percent': k.next,
+          },
+      ],
+      'assessments': [
+        for (final x in rows.reversed.take(15).toList().reversed)
+          {
+            'name': x.a.name,
+            'total_weight': _round1(x.total),
+            'counts_for_percent_of_current_mark': _round1(x.now),
+            'counts_for_percent_of_whole_course': _round1(x.ofCourse),
+          },
+      ],
+    }, '');
   }
 
   ToolOutcome _neededOnFinal(Course course, CourseReport? report, Map<String, Object?> args) {

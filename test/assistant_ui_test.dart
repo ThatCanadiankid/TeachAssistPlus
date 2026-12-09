@@ -87,7 +87,7 @@ class _FakeLocal implements LocalModels {
   }
 
   @override
-  AssistantBackend backend(LocalTier tier) => throw UnimplementedError();
+  AssistantBackend backend(LocalTier tier, {bool thinkHarder = false}) => throw UnimplementedError();
 }
 
 const _flagship = {'totalRam': 11600000000, 'freeStorage': 120000000000, 'sdk': 36, 'abis': ['arm64-v8a']};
@@ -225,7 +225,8 @@ void main() {
   testWidgets('settings: turn off and delete everything in one go', (t) async {
     final c = await app(t, aiMode: 'local');
     await show(t, c, const SettingsScreen());
-    await t.scrollUntilVisible(find.text('Turn off'), 200, scrollable: find.byType(Scrollable).first);
+    await t.ensureVisible(find.text('Turn off'));
+    await t.pumpAndSettle();
     await t.tap(find.text('Turn off'));
     await t.pumpAndSettle();
     await t.tap(find.text('Delete everything'));
@@ -239,7 +240,8 @@ void main() {
   testWidgets('settings: plain "Turn off" keeps the download for a one-tap return', (t) async {
     final c = await app(t, aiMode: 'local');
     await show(t, c, const SettingsScreen());
-    await t.scrollUntilVisible(find.text('Turn off'), 200, scrollable: find.byType(Scrollable).first);
+    await t.ensureVisible(find.text('Turn off'));
+    await t.pumpAndSettle();
     await t.tap(find.text('Turn off'));
     await t.pumpAndSettle();
     await t.tap(find.text('Turn off').last);
@@ -248,6 +250,7 @@ void main() {
     expect(local.removed, isFalse);
     await t.pump(const Duration(seconds: 5)); // let the snackbar go
     await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.text('Turn back on'), -200, scrollable: find.byType(Scrollable).first);
     await t.ensureVisible(find.text('Turn back on'));
     await t.pumpAndSettle();
     await t.tap(find.text('Turn back on'));

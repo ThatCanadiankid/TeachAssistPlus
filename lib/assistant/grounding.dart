@@ -20,13 +20,25 @@ import '../ta/models.dart';
 import 'insights.dart';
 
 class PlannedCall {
-  const PlannedCall(this.tool, this.args);
+  const PlannedCall(this.tool, this.args, {this.followUp = false});
   final String tool;
   final Map<String, Object?> args;
+
+  /// Re-run of the previous question's calculation ("what would this bring
+  /// my average to?").
+  final bool followUp;
+
+  Map<String, Object?> toJson() => {'tool': tool, 'args': args};
+  static PlannedCall? fromJson(Object? j) => j is Map && j['tool'] is String && j['args'] is Map
+      ? PlannedCall(j['tool'] as String, (j['args'] as Map).cast<String, Object?>())
+      : null;
 
   @override
   String toString() => '$tool($args)';
 }
+
+/// The calculations worth carrying into a follow-up question.
+const followableTools = {'what_if', 'needed_on_final', 'explain_weights'};
 
 final _finalWords = RegExp(r'\b(final|finals|exam|exams|culminating|summative)\b');
 final _needWords = RegExp(
@@ -41,24 +53,41 @@ final _overviewWords = RegExp(
     r'\b(average|overall|how am i doing|which (course|class|subject)|what (course|class|subject)|lowest|highest|'
     r'best|worst|pulling|dragging|all my (courses|marks|classes|grades))\b');
 final _worth = RegExp(r'worth\s+(about\s+|around\s+)?(\d{1,3}(?:\.\d+)?)\s*(%|percent)');
+final _taWeight = RegExp(r'\b(?:weight|weights|weighs|weighted|weighting)\s*(?:of|is|=|:|at)?\s*(\d{1,3}(?:\.\d+)?)(?!\s*(?:%|percent|\.\d))');
+final _weightWords = RegExp(
+    r'\b(weight|weights|weighted|weighting|worth|count for|counts for|count towards?|counts towards?)\b|'
+    r'how much (does|do|is|are|will|would)\b.*\b(count|matter)');
+final _followUpWords = RegExp(r'\b(this|that|it|those|these|then|same|instead|what about|how about|and if|what if)\b');
 final _numbers = RegExp(r'(?<![\w.])(\d{1,3}(?:\.\d+)?)\s*(%|percent)?');
 
 /// The tool calls to run before asking the model, for questions the app
 /// can recognise. Empty when unsure (the model then uses tools itself).
+///
+/// [previous] is what the last answer was worked out from, so a follow-up
+/// that names no course ("what would this bring my average to?", "what
+/// about 80%?") continues it instead of starting over.
 List<PlannedCall> planCalls(
   String question,
   GradesSnapshot? snapshot, {
   required DateTime now,
   Map<String, double> courseGoals = const {},
+  List<PlannedCall> previous = const [],
 }) {
   if (snapshot == null) return const [];
   final q = question.toLowerCase();
   final courses = coursesMentioned(snapshot, question, now: now);
-  final course = courses.length == 1 ? courses.single : null;
+  final last = [for (final c in previous) if (followableTools.contains(c.tool)) c].lastOrNull;
+  final followUp = courses.isEmpty && last != null && _followUpWords.hasMatch(q);
+  final courseCode = courses.length == 1 ? courses.single.code : followUp ? '${last.args['course']}' : null;
 
-  // "worth 25%" is the assessment's weight, not a score.
+  // "worth 25%" is how much it counts; "weighted 50" is TeachAssist's
+  // weight number. Neither is a score.
   final share = _worth.firstMatch(q);
-  final rest = share == null ? q : q.replaceRange(share.start, share.end, ' ');
+  final taWeight = _taWeight.firstMatch(q);
+  var rest = q;
+  for (final m in [share, taWeight].nonNulls.toList()..sort((a, b) => b.start - a.start)) {
+    rest = rest.replaceRange(m.start, m.end, ' ');
+  }
   final numbers = [
     for (final m in _numbers.allMatches(rest))
       if (double.parse(m.group(1)!) case final v when v <= 100 && (v >= 20 || m.group(2) != null)) v,
@@ -69,28 +98,46 @@ List<PlannedCall> planCalls(
   final wantsWhatIf = !_finalWords.hasMatch(q) &&
       (_ifWords.hasMatch(q) ||
           (kindWord != null && (_nextWords.hasMatch(q) || _effectWords.hasMatch(q))));
+  final wantsWeights = !wantsFinal && !wantsWhatIf && _weightWords.hasMatch(q);
 
-  if (wantsFinal && course != null) {
-    final goal = courseGoals[course.key];
+  if (wantsFinal && courseCode != null) {
+    final goal = courses.length == 1 ? courseGoals[courses.single.key] : null;
     final targets = numbers.isNotEmpty ? [numbers.first] : goal != null ? [goal] : const [80.0, 90.0];
     return [
-      for (final t in targets) PlannedCall('needed_on_final', {'course': course.code, 'target': t}),
+      for (final t in targets) PlannedCall('needed_on_final', {'course': courseCode, 'target': t}),
     ];
   }
 
-  if (wantsWhatIf && course != null) {
+  if (wantsWhatIf && courseCode != null) {
     final scores = <double>{
       if (_perfectWords.hasMatch(q)) 100,
       ...numbers,
     }.toList();
+    final before = followUp && last.tool == 'what_if' ? last.args : const <String, Object?>{};
     return [
       PlannedCall('what_if', {
-        'course': course.code,
-        'kind': parseKind(kindWord)?.name ?? 'test',
-        'scores': scores.isEmpty ? [100, 90, 80, 70] : scores,
+        'course': courseCode,
+        'kind': parseKind(kindWord)?.name ?? before['kind'] ?? 'test',
+        'scores': scores.isNotEmpty ? scores : before['scores'] ?? [100, 90, 80, 70],
         if (share != null) 'total_weight_percent': double.parse(share.group(2)!),
-      }),
+        if (taWeight != null) 'teachassist_weight': double.parse(taWeight.group(1)!),
+      }, followUp: followUp),
     ];
+  }
+
+  if (wantsWeights && courseCode != null) {
+    return [PlannedCall('explain_weights', {'course': courseCode}, followUp: followUp)];
+  }
+
+  // "What would this bring my average to?" / "What about 80%?": the last
+  // calculation again, with any new numbers.
+  if (followUp) {
+    final args = {...last.args};
+    if (numbers.isNotEmpty) {
+      if (last.tool == 'what_if') args['scores'] = numbers;
+      if (last.tool == 'needed_on_final') args['target'] = numbers.first;
+    }
+    return [PlannedCall(last.tool, args, followUp: true)];
   }
 
   if (!wantsFinal && !wantsWhatIf && _overviewWords.hasMatch(q)) {
@@ -101,10 +148,11 @@ List<PlannedCall> planCalls(
 
 /// What goes under the student's question when the app looked things up
 /// first.
-String groundingNote(List<(String tool, Map<String, Object?> result)> results) => [
-      '[The app already worked this out from the student\'s marks. Use these results and their numbers exactly; '
-          'don\'t recalculate or estimate. If a result has an "answer", give it in your own words. '
-          'If it has an "instruction", follow it.]',
+String groundingNote(List<(String tool, Map<String, Object?> result)> results, {bool followUp = false}) => [
+      '[${followUp ? 'This follows on from the previous question; "this"/"that" refers to it. ' : ''}'
+          'The app already worked this out from the student\'s marks. Use these results and their numbers exactly; '
+          'don\'t recalculate or estimate. If a result has an "answer", give it in your own words, answering '
+          'what the student asked. If it has an "instruction", follow it.]',
       for (final (tool, result) in results) '$tool: ${jsonEncode(result)}',
     ].join('\n');
 

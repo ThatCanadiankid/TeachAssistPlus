@@ -26,6 +26,10 @@ String buildSystemPrompt({
     ..writeln('- "How much could my next test change my mark": call what_if. If it says the weights are '
         'irregular or there is no history, ask the student how much the test is worth before giving one number. '
         'If they don\'t know, give the range and say clearly it is uncertain.')
+    ..writeln('- TeachAssist "weight" numbers are points inside one category (K, T, C, A...), not percentages; '
+        'a test weighted 50 is not 50% of the mark. For how much something counts, use explain_weights.')
+    ..writeln('- "This"/"that" in a question refers to your previous answer; its numbers are in the conversation '
+        'under [App results...].')
     ..writeln('- If a tool says a course is ambiguous, ask which course they mean.')
     ..writeln('- If marks are hidden or a tool returns an instruction, follow it.')
     ..writeln('- When the student tells you something lasting (how a teacher weights tests, their goals, how they '

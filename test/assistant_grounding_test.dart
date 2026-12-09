@@ -105,8 +105,9 @@ void main() {
     test('what_if comes with a ready-made sentence', () async {
       final o = await tools.run('what_if', {'course': 'math', 'scores': [100]});
       expect(o.result['answer'],
-          'If you get 100% on your next test in Advanced Functions, your mark would go from 86.7% to 89.0% (up 2.3). '
-          'This assumes it\'s weighted like your past tests.');
+          'If you get 100% on your next test in Advanced Functions, your mark would go from 86.7% to 89.0% (up 2.3), '
+          'and your semester average from 85.9% to 86.5%. This assumes it\'s weighted like your past tests, so it '
+          'counts for about 16.8% of your mark.');
     });
 
     test('sloppy arguments from small models still work', () async {
@@ -193,8 +194,9 @@ void main() {
       ]);
       await a.send(question);
       expect(a.entries.last.text,
-          'If you get 100% on your next test in Advanced Functions, your mark would go from 86.7% to 89.0% (up 2.3). '
-          'This assumes it\'s weighted like your past tests.');
+          'If you get 100% on your next test in Advanced Functions, your mark would go from 86.7% to 89.0% (up 2.3), '
+          'and your semester average from 85.9% to 86.5%. This assumes it\'s weighted like your past tests, so it '
+          'counts for about 16.8% of your mark.');
     });
   });
 }
@@ -207,5 +209,5 @@ class _NoLocal implements LocalModels {
   @override
   Future<void> removeAll() async {}
   @override
-  AssistantBackend backend(LocalTier tier) => throw UnimplementedError();
+  AssistantBackend backend(LocalTier tier, {bool thinkHarder = false}) => throw UnimplementedError();
 }

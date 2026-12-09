@@ -341,5 +341,5 @@ class _FakeLocal implements LocalModels {
   Future<void> removeAll() async => removed = true;
 
   @override
-  AssistantBackend backend(LocalTier tier) => throw UnimplementedError();
+  AssistantBackend backend(LocalTier tier, {bool thinkHarder = false}) => throw UnimplementedError();
 }

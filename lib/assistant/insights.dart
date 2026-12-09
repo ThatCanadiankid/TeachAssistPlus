@@ -329,3 +329,102 @@ List<Course> coursesMentioned(GradesSnapshot s, String question, {DateTime? now}
   final current = [for (final c in found) if (isCurrentCourse(c, at)) c];
   return current.isNotEmpty ? current : found.toList();
 }
+
+// ---------------------------------------------------------------------------
+// What TeachAssist's "weight" numbers mean
+// ---------------------------------------------------------------------------
+//
+// A weight is points, not a percentage. Within one category (K, T, C, A…)
+// a category's average is Σ(score% × weight) / Σ(weight), so a weight only
+// counts against the other weights in that same category. The categories
+// then count by their own percentages (K 20%, T 15%…), and categories with
+// no marks yet (often the final and participation) are left out, with the
+// rest scaled up. Many teachers set the weight to the number of marks, so a
+// test "out of 50" has a total weight of about 50.
+//
+// So how much an assessment really counts is
+//   Σ over its categories ( its weight / all weight in that category ) × category %
+// divided by the categories that have marks. It shrinks as more work is added.
+
+/// The weight of everything marked so far, per category.
+Map<String, double> categoryWeightTotals(CourseReport r) {
+  final totals = <String, double>{};
+  for (final a in r.assessments) {
+    for (final m in a.marks) {
+      if (m.countsTowardMark) totals[m.categoryKey] = (totals[m.categoryKey] ?? 0) + m.weight;
+    }
+  }
+  return totals;
+}
+
+/// The counted weights of one assessment, per category.
+Map<String, double> weightsOf(Assessment a) => _weightsOf(a);
+
+/// How much an assessment with these category [weights] counts toward the
+/// course mark, from 0 to 1.
+///
+/// [included]: the weights are already in the report (an existing
+/// assessment) rather than a new one being added. [ofFinal]: share of the
+/// whole course, as if every category had marks, instead of the mark
+/// TeachAssist shows now.
+double shareOfMark(CourseReport r, Map<String, double> weights, {bool included = false, bool ofFinal = false}) {
+  final totals = categoryWeightTotals(r);
+  var share = 0.0;
+  var counted = 0.0;
+  for (final c in r.categories) {
+    final cw = c.weight ?? 0;
+    if (cw <= 0) continue;
+    final w = weights[c.key] ?? 0;
+    final total = (totals[c.key] ?? 0) + (included ? 0 : w);
+    if (ofFinal || total > 0) counted += cw;
+    if (w > 0 && total > 0) share += w / total * cw;
+  }
+  return counted == 0 ? 0 : share / counted;
+}
+
+/// Category weights for a new assessment that counts for [percent]% of the
+/// mark TeachAssist shows, split across categories like [mix].
+Map<String, double> weightsForShare(CourseReport r, Map<String, double> mix, double percent) {
+  if (mix.isEmpty) return const {};
+  Map<String, double> scaled(double k) => {for (final e in mix.entries) e.key: e.value * k};
+  // The most it can count for is when it swamps its categories.
+  final most = shareOfMark(r, scaled(1e9));
+  final target = math.min(percent / 100, most * 0.999);
+  var lo = 0.0;
+  var hi = 1e9;
+  for (var i = 0; i < 200; i++) {
+    final mid = (lo + hi) / 2;
+    if (shareOfMark(r, scaled(mid)) < target) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+    if (hi - lo < 1e-9) break;
+  }
+  return scaled((lo + hi) / 2);
+}
+
+/// The category mix of everything marked so far (for an assessment whose
+/// kind has no history).
+Map<String, double> overallMix(CourseReport r) {
+  final totals = categoryWeightTotals(r);
+  return {
+    for (final c in r.categories)
+      if ((c.weight ?? 0) > 0 && (totals[c.key] ?? 0) > 0) c.key: totals[c.key]!,
+  };
+}
+
+/// Whether the teacher seems to use the number of marks as the weight
+/// (true for most of the counted marks).
+bool weightsAreMarkCounts(CourseReport r) {
+  var same = 0;
+  var all = 0;
+  for (final a in r.assessments) {
+    for (final m in a.marks) {
+      if (!m.countsTowardMark || m.outOf == null) continue;
+      all++;
+      if ((m.weight - m.outOf!).abs() < 0.01) same++;
+    }
+  }
+  return all >= 4 && same >= all * 0.8;
+}

@@ -91,6 +91,18 @@ class _AssistantSettingsTilesState extends State<AssistantSettingsTiles> {
                 ),
                 trailing: TextButton(onPressed: () => openAssistantSetup(context), child: const Text('Change')),
               ),
+              SwitchListTile(
+                secondary: const Icon(Icons.psychology_rounded),
+                title: const Text('Think longer'),
+                subtitle: Text(
+                  a.isLocal
+                      ? 'Thinks before answering. More careful, but noticeably slower on a phone'
+                      : 'More careful answers. A little slower, and uses more of your API credit',
+                  style: muted,
+                ),
+                value: a.app.settings.aiThinkHarder,
+                onChanged: a.setThinkHarder,
+              ),
               ListTile(
                 leading: const Icon(Icons.chat_bubble_outline_rounded),
                 title: const Text('Open the assistant'),

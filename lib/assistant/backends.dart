@@ -86,7 +86,7 @@ Future<http.Response> _post(http.Client client, Uri url, Map<String, String> hea
   try {
     return await client
         .post(url, headers: {'content-type': 'application/json', ...headers}, body: jsonEncode(body))
-        .timeout(const Duration(seconds: 90));
+        .timeout(const Duration(seconds: 180));
   } on TimeoutException {
     throw const AssistantException('The AI took too long to answer. Try again.');
   } catch (e) {
@@ -99,11 +99,14 @@ Future<http.Response> _post(http.Client client, Uri url, Map<String, String> hea
 // ---------------------------------------------------------------------------
 
 class AnthropicBackend extends AssistantBackend {
-  AnthropicBackend({required this.apiKey, required this.model, http.Client? client})
+  AnthropicBackend({required this.apiKey, required this.model, this.thinkHarder = false, http.Client? client})
       : _http = client ?? http.Client();
 
   final String apiKey;
   final String model;
+
+  /// More effort (Claude always thinks; effort sets how much).
+  final bool thinkHarder;
   final http.Client _http;
 
   static final _url = Uri.parse('https://api.anthropic.com/v1/messages');
@@ -146,7 +149,7 @@ class AnthropicBackend extends AssistantBackend {
           'tools': [
             for (final t in toolSpecs) {'name': t.name, 'description': t.description, 'input_schema': t.parameters},
           ],
-          'output_config': {'effort': 'medium'},
+          'output_config': {'effort': thinkHarder ? 'high' : 'medium'},
           if (_fallbacks) 'fallbacks': 'default',
         },
       );
@@ -207,6 +210,7 @@ class OpenAiCompatibleBackend extends AssistantBackend {
     required this.baseUrl,
     required this.apiKey,
     required this.model,
+    this.thinkHarder = false,
     http.Client? client,
   }) : _http = client ?? http.Client();
 
@@ -214,7 +218,41 @@ class OpenAiCompatibleBackend extends AssistantBackend {
   final String baseUrl;
   final String apiKey;
   final String model;
+
+  /// Ask reasoning models to think more. Models that don't take the
+  /// setting reject it; then it's dropped and the request sent again.
+  final bool thinkHarder;
   final http.Client _http;
+
+  bool _sendReasoning = true;
+  String _maxTokensKey = 'max_tokens';
+
+  Map<String, Object?> get _options => {
+        _maxTokensKey: thinkHarder ? 4000 : 2000,
+        if (thinkHarder && _sendReasoning)
+          ...(baseUrl.contains('openrouter.ai')
+              ? {
+                  'reasoning': {'effort': 'high'},
+                }
+              : {'reasoning_effort': 'high'}),
+      };
+
+  /// Sends one request, adjusting for models that reject an option.
+  Future<http.Response> _complete(Uri url, Map<String, Object?> body) async {
+    for (var attempt = 0; attempt < 3; attempt++) {
+      final res = await _post(_http, url, _headers, {...body, ..._options});
+      if (res.statusCode != 400) return res;
+      final detail = (_errorMessage(_decode(res)) ?? '').toLowerCase();
+      if (thinkHarder && _sendReasoning && detail.contains('reason')) {
+        _sendReasoning = false;
+      } else if (_maxTokensKey == 'max_tokens' && detail.contains('max_tokens')) {
+        _maxTokensKey = 'max_completion_tokens';
+      } else {
+        return res;
+      }
+    }
+    return _post(_http, url, _headers, {...body, ..._options});
+  }
 
   @override
   String get label => model;
@@ -242,7 +280,7 @@ class OpenAiCompatibleBackend extends AssistantBackend {
     final url = Uri.parse('${baseUrl.replaceAll(RegExp(r'/+$'), '')}/chat/completions');
 
     for (var round = 0; round <= maxToolRounds; round++) {
-      final res = await _post(_http, url, _headers, {
+      final res = await _complete(url, {
         'model': model,
         'messages': messages,
         'tools': [
@@ -253,7 +291,6 @@ class OpenAiCompatibleBackend extends AssistantBackend {
             },
         ],
         'tool_choice': 'auto',
-        'max_tokens': 2000,
       });
       if (res.statusCode != 200) throw _httpError(providerName, res);
       final body = _decode(res);

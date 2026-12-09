@@ -68,8 +68,12 @@ class LocalModelManager {
 }
 
 class LocalBackend extends AssistantBackend {
-  LocalBackend(this.tier);
+  LocalBackend(this.tier, {this.thinkHarder = false});
   final LocalTier tier;
+
+  /// Let the model reason before answering, where it can (Gemma 4 and
+  /// Qwen3 can). Slower on a phone.
+  final bool thinkHarder;
 
   @override
   String get label => '${tierInfo[tier]!.modelName} (on this phone)';
@@ -94,7 +98,9 @@ class LocalBackend extends AssistantBackend {
     final instructions = recent.isEmpty
         ? system
         : '$system\n\nRecent conversation:\n${[
-            for (final t in recent) '${t.fromUser ? 'Student' : 'You'}: ${_clip(t.text, 300)}',
+            for (final (i, t) in recent.indexed)
+              // The latest exchange in full (follow-ups depend on it), older ones shortened.
+              '${t.fromUser ? 'Student' : 'You'}: ${_clip(t.text, i >= recent.length - 2 ? 900 : 300)}',
           ].join('\n')}';
 
     final InferenceModel model;
@@ -103,13 +109,16 @@ class LocalBackend extends AssistantBackend {
     } catch (e) {
       throw AssistantException('The on-device AI couldn\'t start ($e). Try restarting the app.');
     }
+    final thinking = thinkHarder && variantFor(tier).supportsThinking;
     final chat = await model.openChat(
       tools: [
         for (final t in toolSpecs) Tool(name: t.name, description: t.description, parameters: t.parameters),
       ],
       supportsFunctionCalls: true,
+      enableThinking: thinking,
       systemInstruction: instructions,
-      maxOutputTokens: 700,
+      // Thinking takes tokens too.
+      maxOutputTokens: thinking ? 1500 : 700,
       temperature: 0.3,
     );
 

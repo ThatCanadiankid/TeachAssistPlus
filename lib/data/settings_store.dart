@@ -24,6 +24,7 @@ class AppSettings {
     this.aiModel,
     this.aiBaseUrl,
     this.localTier,
+    this.aiThinkHarder = true,
   });
 
   static const defaultServerUrl = 'https://ta.yrdsb.ca';
@@ -79,6 +80,9 @@ class AppSettings {
 
   bool get aiEnabled => aiMode != 'off';
 
+  /// Let the AI think before answering (more careful, slower).
+  final bool aiThinkHarder;
+
   bool get needsOnboarding => onboardingVersion < currentOnboardingVersion;
 
   /// Pass `null` for [averageGoal] to clear it; leave it out to keep it.
@@ -99,6 +103,7 @@ class AppSettings {
     String? aiModel,
     String? aiBaseUrl,
     String? localTier,
+    bool? aiThinkHarder,
   }) =>
       AppSettings(
         serverUrl: serverUrl ?? this.serverUrl,
@@ -117,6 +122,7 @@ class AppSettings {
         aiModel: aiModel ?? this.aiModel,
         aiBaseUrl: aiBaseUrl ?? this.aiBaseUrl,
         localTier: localTier ?? this.localTier,
+        aiThinkHarder: aiThinkHarder ?? this.aiThinkHarder,
       );
 
   Map<String, Object?> toJson() => {
@@ -136,6 +142,7 @@ class AppSettings {
         'aiModel': aiModel,
         'aiBaseUrl': aiBaseUrl,
         'localTier': localTier,
+        'aiThinkHarder': aiThinkHarder,
       };
 
   factory AppSettings.fromJson(Map<String, Object?> j) => AppSettings(
@@ -160,6 +167,7 @@ class AppSettings {
         aiModel: j['aiModel'] as String?,
         aiBaseUrl: j['aiBaseUrl'] as String?,
         localTier: j['localTier'] as String?,
+        aiThinkHarder: j['aiThinkHarder'] as bool? ?? true,
       );
 
   /// Validates and normalises a user-entered server URL.

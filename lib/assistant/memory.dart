@@ -27,7 +27,14 @@ class MemoryFact {
 }
 
 class ChatEntry {
-  const ChatEntry({required this.fromUser, required this.text, required this.at, this.steps = const []});
+  const ChatEntry({
+    required this.fromUser,
+    required this.text,
+    required this.at,
+    this.steps = const [],
+    this.context,
+    this.calls = const [],
+  });
 
   final bool fromUser;
   final String text;
@@ -36,13 +43,33 @@ class ChatEntry {
   /// What the assistant looked at to answer ("Checked your MHF4U tests").
   final List<String> steps;
 
-  Map<String, Object?> toJson() =>
-      {'u': fromUser, 'text': text, 'at': at.toIso8601String(), if (steps.isNotEmpty) 'steps': steps};
+  /// Not shown: the app's own results behind an answer (e.g. "100% on the
+  /// next test → 87.2%, semester average 86.3%"), given back to the model
+  /// with the conversation so follow-up questions have the numbers.
+  final String? context;
+
+  /// Not shown: the calculations behind an answer ({tool, args}), so a
+  /// follow-up like "what about 80%?" can redo them.
+  final List<Map<String, Object?>> calls;
+
+  Map<String, Object?> toJson() => {
+        'u': fromUser,
+        'text': text,
+        'at': at.toIso8601String(),
+        if (steps.isNotEmpty) 'steps': steps,
+        if (context != null) 'context': context,
+        if (calls.isNotEmpty) 'calls': calls,
+      };
   factory ChatEntry.fromJson(Map<String, Object?> j) => ChatEntry(
         fromUser: j['u'] as bool,
         text: j['text'] as String,
         at: DateTime.parse(j['at'] as String),
         steps: [for (final s in (j['steps'] as List?) ?? const []) s as String],
+        context: j['context'] as String?,
+        calls: [
+          for (final c in (j['calls'] as List?) ?? const [])
+            if (c is Map) c.cast<String, Object?>(),
+        ],
       );
 }
 

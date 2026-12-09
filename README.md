@@ -59,6 +59,7 @@ Ask things like:
 
 - **The numbers come from your real marks.** The app does the math (what-ifs, final-exam targets, your average) and the AI explains the results, so it isn't guessing at arithmetic.
 - **It's honest when it can't know.** If a teacher weighs tests unevenly, or there's no past test to compare with, it asks you how much the next one is worth. If you don't know, it gives a range and says the answer isn't certain.
+- **It explains TeachAssist's weights.** A test "weighted 50" isn't 50% of your mark; weights only count against other work in the same category. Ask, and it works out how much each test or quiz really counts.
 - **It remembers what you tell it**, like "my chem tests are usually worth 25%" or "keep answers short". You can see and delete these notes, and it never stores your marks; it reads them fresh each time.
 - **It only reads what the app already has.** The assistant never connects to TeachAssist itself.
 
@@ -70,6 +71,8 @@ There are two ways to run it. Setup walks you through the choice, checks your ph
 | **Privacy** | Nothing you ask leaves the phone | Your questions, and the marks needed to answer them, go to the company you pick |
 | **Works offline** | Yes | No |
 | **What you need** | Android 11+ and a 64-bit phone. *Lite* (Qwen3 0.6B, 345 MB) runs on phones with about 4 GB of RAM; *Standard* (Gemma 4 E2B, 2.6 GB) is best with 8 GB | A key from Anthropic (Claude), OpenRouter, Google Gemini, Groq, OpenAI, or any OpenAI-compatible service |
+
+**Think longer** (on by default, in Settings → AI assistant) lets the AI reason before it answers: more careful, but slower, especially on a phone.
 
 Turning it off is one tap in **Settings → AI assistant**, either keeping the download or key for later, or deleting everything.
 

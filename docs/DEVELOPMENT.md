@@ -4,9 +4,11 @@ You need Flutter **3.50+** (Dart 3.14) and Android Studio with an emulator or a 
 
 ```bash
 flutter pub get
-flutter test          # parsers, maths, session, controller; no network needed
+flutter test          # parsers, maths, session, controller, assistant; no network needed
 flutter run           # on an emulator or phone
 ```
+
+The first build also downloads the on-device AI engine's native library (LiteRT-LM, from GitHub) through a Dart build hook, so it needs internet access.
 
 ## Project layout
 
@@ -15,8 +17,13 @@ lib/
   ta/          TeachAssist access (pure Dart): parsers, grade maths, HTTP client, session/re-login
   data/        secure credential storage, cache, refresh/diff logic, settings, demo data
   app/         theme, shared widgets, app controller
-  features/    screens: login, course list, course detail, settings
-  background/  2-hourly WorkManager check and notifications
+  features/    screens: setup, login, course list, course detail, history, goals, calculator, settings
+    assistant/ AI assistant screens: guided setup, chat, memory, settings section
+  assistant/   AI assistant logic: tools that do the maths, course lookup, memory, prompt,
+               Claude / OpenAI-compatible / on-device backends, phone check
+  background/  30-minute WorkManager check and new-mark notifications
+  system/      Android permissions and device info (MainActivity method channel)
+  update/      in-app updates from GitHub Releases
 test/
   fixtures/    real TeachAssist pages (redacted) and synthetic variants
 tool/

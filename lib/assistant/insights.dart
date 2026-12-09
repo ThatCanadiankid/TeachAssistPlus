@@ -290,3 +290,42 @@ CourseMatch resolveCourse(GradesSnapshot s, String query, {DateTime? now}) {
   if (withMarks.length == 1) return CourseFound(withMarks.single);
   return CourseAmbiguous(pool);
 }
+
+/// Words in course names too generic to identify a course on their own.
+const _genericNameWords = {
+  'grade', 'introduction', 'studies', 'world', 'general', 'applied', 'academic', 'university', 'college',
+  'canadian', 'international', 'foundations', 'topics', 'issues', 'questions', 'theories', 'skills', 'their',
+  'society', 'today', 'perspectives', 'principles', 'workplace', 'preparation', 'learning',
+};
+
+/// The courses a whole question mentions: by code ("MHF4U"), full name,
+/// a distinctive word of the name ("functions", "physics") or a subject
+/// word ("math"). Courses running now win over others.
+List<Course> coursesMentioned(GradesSnapshot s, String question, {DateTime? now}) {
+  final q = question.toLowerCase();
+  final courses = [for (final c in s.home.courses) if (!c.isPlaceholder) c];
+  bool hasWord(String w) => RegExp('\\b${RegExp.escape(w)}\\b').hasMatch(q);
+
+  final found = <Course>{};
+  for (final c in courses) {
+    final base = c.baseCode.toLowerCase();
+    final short = base.length > 5 ? base.substring(0, 5) : base;
+    if (short.length >= 3 && RegExp('\\b${RegExp.escape(short)}').hasMatch(q)) found.add(c);
+    final name = c.name.toLowerCase().trim();
+    if (name.isEmpty) continue;
+    if (q.contains(name)) found.add(c);
+    for (final w in name.split(RegExp(r'[^a-z]+'))) {
+      if (w.length >= 5 && !_genericNameWords.contains(w) && hasWord(w)) found.add(c);
+    }
+  }
+  if (found.isEmpty) {
+    for (final e in _subjectPrefixes.entries) {
+      if (hasWord(e.key)) {
+        found.addAll(courses.where((c) => e.value.any((p) => c.baseCode.toUpperCase().startsWith(p))));
+      }
+    }
+  }
+  final at = now ?? s.fetchedAt;
+  final current = [for (final c in found) if (isCurrentCourse(c, at)) c];
+  return current.isNotEmpty ? current : found.toList();
+}

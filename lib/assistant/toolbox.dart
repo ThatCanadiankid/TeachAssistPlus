@@ -124,6 +124,42 @@ const toolSpecs = <ToolSpec>[
 
 String _pct(double? v) => v == null ? 'n/a' : '${v.toStringAsFixed(1)}%';
 double _round1(double v) => (v * 10).round() / 10;
+String _p1(num v) => '${v.toStringAsFixed(1)}%';
+
+/// A score or target as the student would say it: "100%", "87.5%".
+String _p0(num v) => v % 1 == 0 ? '${v.toInt()}%' : '${v.toStringAsFixed(1)}%';
+
+/// A number from a tool argument. Small models sometimes send "90%" or
+/// "90" instead of 90.
+double? numArg(Object? v) {
+  if (v is num) return v.toDouble();
+  if (v is String) {
+    final m = RegExp(r'-?\d+(\.\d+)?').firstMatch(v);
+    return m == null ? null : double.parse(m.group(0)!);
+  }
+  return null;
+}
+
+/// A list of scores from a tool argument: [100, 90], 100, "100, 90" or
+/// ["100%"].
+List<double>? scoresArg(Object? v) {
+  if (v == null) return null;
+  final Iterable<Object?> items = switch (v) {
+    List() => v,
+    String() => RegExp(r'\d+(\.\d+)?').allMatches(v).map((m) => m.group(0)),
+    _ => [v],
+  };
+  final out = [
+    for (final i in items)
+      if (numArg(i) case final n?) n.clamp(0, 100).toDouble(),
+  ];
+  return out.isEmpty ? null : out;
+}
+
+/// "up 1.7", "down 0.4" or "no change".
+String _change(num d) => d.abs() < 0.05 ? 'no change' : d > 0 ? 'up ${d.toStringAsFixed(1)}' : 'down ${(-d).toStringAsFixed(1)}';
+
+String _noun(AssessmentKind k) => k == AssessmentKind.other ? 'assessment' : k.name;
 
 class Toolbox {
   Toolbox({
@@ -299,12 +335,11 @@ class Toolbox {
     final s = snapshot()!;
     final current = courseMark(r.categories, r.assessments);
     final kind = parseKind('${args['kind'] ?? 'test'}') ?? AssessmentKind.test;
-    final scores = [
-      for (final v in (args['scores'] as List?) ?? const [100, 90, 80, 70, 60, 50])
-        if (v is num) v.toDouble().clamp(0, 100).toDouble(),
-    ];
+    final scores = scoresArg(args['scores']) ?? const [100.0, 90.0, 80.0, 70.0, 60.0, 50.0];
     final pattern = assessmentPattern(r, kind);
-    final statedShare = (args['total_weight_percent'] as num?)?.toDouble();
+    final statedShare = numArg(args['total_weight_percent']);
+    final name = course.displayName;
+    final noun = _noun(kind);
 
     List<Map<String, Object?>> rows(Map<String, double> weights) => [
           for (final sc in scores)
@@ -327,10 +362,12 @@ class Toolbox {
     // categories this kind of assessment usually covers (or K/T/C/A).
     if (statedShare != null) {
       final weights = _weightsForShare(r, pattern, statedShare);
+      final results = rows(weights);
       return ToolOutcome({
         ...base,
         'assumption': 'Worth $statedShare% of term work, as the student said.',
-        'results': rows(weights),
+        'results': results,
+        'answer': _whatIfAnswer(name, noun, current, results, 'it\'s worth ${statedShare.toStringAsFixed(statedShare % 1 == 0 ? 0 : 1)}% of your term work'),
       }, '');
     }
 
@@ -340,6 +377,8 @@ class Toolbox {
         return ToolOutcome({
           ...base,
           'pattern': 'no_history',
+          'answer': 'There are no marked ${noun}s in $name yet, so I can\'t tell how much the next one would count. '
+              'Do you know how much it\'s worth?',
           'instruction': 'There are no marked ${kind.name}s in this course yet, so its weight is unknown. '
               'Ask the student how much the ${kind.name} is worth (or which categories). If they don\'t know, '
               'say you can\'t give a reliable answer.',
@@ -349,32 +388,68 @@ class Toolbox {
           ],
         }, '');
       case WeightPattern.irregular:
+        final light = rows(pattern.minWeights);
+        final heavy = rows(pattern.maxWeights);
         return ToolOutcome({
           ...base,
           'pattern': 'irregular',
+          'answer': 'Your past ${noun}s in $name were weighted very differently, so this depends on how much the next '
+              'one is worth. ${_rangeText(light, heavy, current)} Do you know how much it\'s worth?',
           'instruction': 'Past ${kind.name}s in this course had very different weights, so the result depends on '
               'how much the next one is worth. Ask the student if they know its weight. If they don\'t, give the '
               'range between the lightest and heaviest case and say clearly it is uncertain.',
           'past_examples': sampleNames,
-          'if_like_lightest_past': rows(pattern.minWeights),
-          'if_like_heaviest_past': rows(pattern.maxWeights),
+          'if_like_lightest_past': light,
+          'if_like_heaviest_past': heavy,
         }, '');
       case WeightPattern.single:
+        final results = rows(pattern.typicalWeights);
         return ToolOutcome({
           ...base,
           'pattern': 'one_example',
           'instruction': 'Only one past ${kind.name} to go on, so mention the estimate assumes the next one is '
               'weighted like "${sampleNames.single}".',
-          'results': rows(pattern.typicalWeights),
+          'results': results,
+          'answer': _whatIfAnswer(name, noun, current, results, 'it\'s weighted like "${sampleNames.single}", your only past $noun'),
         }, '');
       case WeightPattern.regular:
+        final results = rows(pattern.typicalWeights);
         return ToolOutcome({
           ...base,
           'pattern': 'regular',
           'assumption': 'Weighted like a typical past ${kind.name} (${sampleNames.length} examples).',
-          'results': rows(pattern.typicalWeights),
+          'results': results,
+          'answer': _whatIfAnswer(name, noun, current, results, 'it\'s weighted like your past ${noun}s'),
         }, '');
     }
+  }
+
+  /// A ready-to-say answer, so even a small model has the right numbers.
+  String? _whatIfAnswer(String name, String noun, double? current, List<Map<String, Object?>> rows, String assumption) {
+    if (rows.isEmpty) return null;
+    final from = current == null ? '' : ' from ${_p1(current)}';
+    if (rows.length == 1) {
+      final r = rows.single;
+      return 'If you get ${_p0(r['score']! as num)} on your next $noun in $name, your mark would go$from to '
+          '${_p1(r['course_mark']! as num)} (${_change(r['change']! as num)}). This assumes $assumption.';
+    }
+    final list = [
+      for (final r in rows) '${_p0(r['score']! as num)} → ${_p1(r['course_mark']! as num)} (${_change(r['change']! as num)})',
+    ].join(', ');
+    return 'Your $name mark is ${current == null ? 'not shown' : _p1(current)}. On your next $noun: $list. This assumes $assumption.';
+  }
+
+  String _rangeText(List<Map<String, Object?>> light, List<Map<String, Object?>> heavy, double? current) {
+    if (light.isEmpty || heavy.isEmpty) return '';
+    final parts = <String>[];
+    for (var i = 0; i < light.length && i < heavy.length; i++) {
+      final a = light[i]['course_mark']! as num;
+      final b = heavy[i]['course_mark']! as num;
+      final lo = a < b ? a : b;
+      final hi = a < b ? b : a;
+      parts.add('${_p0(light[i]['score']! as num)} would put you between ${_p1(lo)} and ${_p1(hi)}');
+    }
+    return '${parts.join('; ')}${current == null ? '' : ' (you\'re at ${_p1(current)} now)'}.';
   }
 
   /// Category weights for an assessment worth [share]% of the term work.
@@ -403,7 +478,7 @@ class Toolbox {
     final na = _unavailable(course, report);
     if (na != null) return ToolOutcome({'course': course.code, ...na}, '');
     final r = report!;
-    final target = (args['target'] as num?)?.toDouble();
+    final target = numArg(args['target']);
     if (target == null) {
       return const ToolOutcome({'error': 'Ask the student what final mark they are aiming for.'}, '');
     }
@@ -419,7 +494,7 @@ class Toolbox {
             : 'The final (${marked.join(', ')}) already has marks, so the result is mostly decided. Say so.',
       }, '');
     }
-    final participation = (args['participation'] as num?)?.toDouble();
+    final participation = numArg(args['participation']);
     final expected = <String, double>{
       for (final c in cats)
         if (!finals.contains(c.key) && c.isParticipation) c.key: participation ?? c.average ?? 100,
@@ -428,9 +503,26 @@ class Toolbox {
     final finalShare = cats.where((c) => finals.contains(c.key)).fold(0.0, (t, c) => t + c.weight) /
         cats.fold(0.0, (t, c) => t + c.weight) *
         100;
+    final name = course.displayName;
+    final assumed = [
+      for (final c in cats)
+        if (expected.containsKey(c.key)) '${_p0(_round1(expected[c.key]!))} for ${c.category.name}',
+    ];
+    final assumedText = assumed.isEmpty ? '' : ' This assumes ${assumed.join(' and ')}.';
+    final best = projectedCourseMark(cats, finalKeys: finals, finalMark: 100, expected: expected);
+    final answer = needed == null
+        ? null
+        : needed > 100
+            ? 'Even 100% on the final (worth ${_p1(_round1(finalShare))} of the course) would only get you to '
+                '${_p1(_round1(best!))} in $name, so ${_p0(target)} isn\'t reachable.$assumedText'
+            : needed <= 0
+                ? 'You\'ll finish $name with at least ${_p0(target)} whatever you get on the final.$assumedText'
+                : 'To finish $name with ${_p0(target)}, you need about ${_p1(_round1(needed))} on the final, which is worth '
+                    '${_p1(_round1(finalShare))} of the course.$assumedText';
     return ToolOutcome({
       'course': '${course.code} ${course.displayName}',
       'target': target,
+      'answer': ?answer,
       'final_is_worth_percent': _round1(finalShare),
       'needed_on_final': needed == null ? null : _round1(needed),
       if (needed != null && needed > 100) 'verdict': 'not reachable even with 100%',

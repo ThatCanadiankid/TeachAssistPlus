@@ -3,6 +3,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_edge_ai/flutter_edge_ai.dart' show CancelToken;
 import 'package:http/http.dart' as http;
@@ -12,6 +13,7 @@ import '../app/app_controller.dart';
 import '../data/credential_store.dart';
 import 'backends.dart';
 import 'device_check.dart';
+import 'grounding.dart';
 import 'local_model.dart';
 import 'memory.dart';
 import 'prompt.dart';
@@ -274,25 +276,89 @@ class AssistantController extends ChangeNotifier {
     notifyListeners();
 
     final toolbox = Toolbox(snapshot: () => app.snapshot, settings: () => app.settings, memory: memory, clock: _now);
+    // Everything the tools returned this turn: the only source of numbers.
+    final evidence = <Map<String, Object?>>[];
+    Future<ToolOutcome> runTool(String name, Map<String, Object?> args) async {
+      final outcome = await toolbox.run(name, args);
+      evidence.add(outcome.result);
+      return outcome;
+    }
+
+    void addStep(String s) {
+      liveSteps = [...liveSteps, s];
+      notifyListeners();
+    }
+
     AssistantBackend? backend;
     try {
       backend = await _backend();
-      final reply = await backend.respond(
-        system: buildSystemPrompt(
-          snapshot: app.snapshot,
-          settings: app.settings,
-          facts: await memory.facts(),
-          now: _now(),
-          demo: app.isDemo,
-        ),
-        history: history,
-        message: q,
-        runTool: toolbox.run,
-        onStep: (s) {
-          liveSteps = [...liveSteps, s];
-          notifyListeners();
-        },
+      final system = buildSystemPrompt(
+        snapshot: app.snapshot,
+        settings: app.settings,
+        facts: await memory.facts(),
+        now: _now(),
+        demo: app.isDemo,
       );
+
+      // 1. Questions the app recognises are worked out before the model
+      //    sees them, so it has the right numbers in front of it.
+      final steps = <String>[];
+      final grounded = <(String, Map<String, Object?>)>[];
+      for (final call in planCalls(q, app.snapshot, now: _now(), courseGoals: app.settings.courseGoals)) {
+        final outcome = await runTool(call.tool, call.args);
+        grounded.add((call.tool, outcome.result));
+        if (outcome.step.isNotEmpty && !steps.contains(outcome.step)) {
+          steps.add(outcome.step);
+          addStep(outcome.step);
+        }
+      }
+      final message = grounded.isEmpty ? q : '$q\n\n${groundingNote(grounded)}';
+
+      var reply = await backend.respond(
+        system: system,
+        history: history,
+        message: message,
+        runTool: runTool,
+        onStep: addStep,
+      );
+
+      // 2. Every percentage in the answer must come from the app.
+      List<String> check(String text) {
+        final worked = [q, for (final e in evidence) jsonEncode(e)];
+        return unsupportedNumbers(
+          text,
+          numbersIn([system, ...worked]),
+          // A vague "low 90s" has to match what was worked out for this
+          // question, not just any course in the list.
+          rangeSupport: numbersIn(worked),
+        );
+      }
+      List<String> answers() => [
+            for (final e in evidence)
+              if (e['answer'] case final String a) a,
+          ];
+      var bad = check(reply.text);
+      if (bad.isNotEmpty) {
+        final retry = await backend.respond(
+          system: system,
+          history: [...history, ChatTurn(fromUser: true, text: message), ChatTurn(fromUser: false, text: reply.text)],
+          message: correctionNote(bad, answers()),
+          runTool: runTool,
+          onStep: addStep,
+        );
+        bad = check(retry.text);
+        final good = answers();
+        reply = bad.isEmpty
+            ? AssistantReply(retry.text, [...reply.steps, ...retry.steps])
+            : AssistantReply(
+                good.isNotEmpty
+                    ? good.join('\n\n')
+                    : 'Sorry, I couldn\'t work that out reliably. Try asking about one course, for example '
+                        '"What if I get 90% on my next ${_exampleCourse()} test?"',
+                [...reply.steps, ...retry.steps],
+              );
+      }
+      reply = AssistantReply(reply.text, [...steps, ...reply.steps.where((s) => !steps.contains(s))]);
       entries = [...entries, ChatEntry(fromUser: false, text: reply.text, at: _now(), steps: reply.steps)];
       await memory.saveChat(entries);
       facts = await memory.facts();
@@ -309,6 +375,14 @@ class AssistantController extends ChangeNotifier {
       liveSteps = const [];
       notifyListeners();
     }
+  }
+
+  String _exampleCourse() {
+    final courses = app.snapshot?.home.courses ?? const [];
+    for (final c in courses) {
+      if (!c.isPlaceholder && c.hasReport) return c.baseCode.length > 5 ? c.baseCode.substring(0, 5) : c.baseCode;
+    }
+    return 'math';
   }
 
   Future<void> clearChat() async {

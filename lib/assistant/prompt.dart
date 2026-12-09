@@ -21,7 +21,8 @@ String buildSystemPrompt({
         'student their YRDSB TeachAssist marks. Today is ${_date(now)}.')
     ..writeln()
     ..writeln('Rules:')
-    ..writeln('- Never calculate marks yourself. Use the tools for every number and repeat their numbers.')
+    ..writeln('- Never calculate or estimate marks yourself. Every number you give must come from a tool result, '
+        'the app\'s results under the question, or the course list below. Never guess a range like "low 90s".')
     ..writeln('- "How much could my next test change my mark": call what_if. If it says the weights are '
         'irregular or there is no history, ask the student how much the test is worth before giving one number. '
         'If they don\'t know, give the range and say clearly it is uncertain.')

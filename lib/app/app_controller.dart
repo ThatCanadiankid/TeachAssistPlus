@@ -402,16 +402,36 @@ class AppController extends ChangeNotifier {
 
   /// Asks GitHub whether a newer build exists. Without [force], at most
   /// every 6 hours (used when the app comes back to the foreground).
+  /// Built from the `dev` branch (CI passes `--dart-define=TAP_TEST_BUILD=true`).
+  static const isTestBuildApp = bool.fromEnvironment('TAP_TEST_BUILD');
+
+  /// Whether this app updates to test builds.
+  bool get testBuildsOn => settings.testBuilds ?? isTestBuildApp;
+
+  /// Whether Settings shows the "Test builds" switch.
+  bool get showTestBuildsSwitch => isTestBuildApp || settings.testBuilds != null;
+
+  Future<void> setTestBuilds(bool on) async {
+    await _setSettings(settings.copyWith(testBuilds: on));
+    if (!on && (availableUpdate?.isTestBuild ?? false)) {
+      availableUpdate = null;
+      notifyListeners();
+    }
+    await checkForUpdates(force: true);
+  }
+
   Future<void> checkForUpdates({bool force = false}) async {
     final service = updates;
     final build = appBuild;
     if (service == null || build == null) return;
     final now = DateTime.now();
-    if (!force && _lastUpdateCheck != null && now.difference(_lastUpdateCheck!) < const Duration(hours: 6)) {
+    // Test builds come often, so look more often.
+    final every = testBuildsOn ? const Duration(minutes: 10) : const Duration(hours: 6);
+    if (!force && _lastUpdateCheck != null && now.difference(_lastUpdateCheck!) < every) {
       return;
     }
     _lastUpdateCheck = now;
-    final latest = await service.latest();
+    final latest = await service.latest(testBuilds: testBuildsOn);
     final newer = latest != null && latest.build > build ? latest : null;
     if (newer?.build != availableUpdate?.build) {
       availableUpdate = newer;

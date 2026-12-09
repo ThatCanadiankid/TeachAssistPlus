@@ -25,6 +25,7 @@ class AppSettings {
     this.aiBaseUrl,
     this.localTier,
     this.aiThinkHarder = true,
+    this.testBuilds,
   });
 
   static const defaultServerUrl = 'https://ta.yrdsb.ca';
@@ -83,6 +84,11 @@ class AppSettings {
   /// Let the AI think before answering (more careful, slower).
   final bool aiThinkHarder;
 
+  /// Update to test builds from the `dev` branch. Null: the default for this
+  /// app (on for test builds, off otherwise). Non-null also means the switch
+  /// is shown in Settings.
+  final bool? testBuilds;
+
   bool get needsOnboarding => onboardingVersion < currentOnboardingVersion;
 
   /// Pass `null` for [averageGoal] to clear it; leave it out to keep it.
@@ -104,6 +110,7 @@ class AppSettings {
     String? aiBaseUrl,
     String? localTier,
     bool? aiThinkHarder,
+    bool? testBuilds,
   }) =>
       AppSettings(
         serverUrl: serverUrl ?? this.serverUrl,
@@ -123,6 +130,7 @@ class AppSettings {
         aiBaseUrl: aiBaseUrl ?? this.aiBaseUrl,
         localTier: localTier ?? this.localTier,
         aiThinkHarder: aiThinkHarder ?? this.aiThinkHarder,
+        testBuilds: testBuilds ?? this.testBuilds,
       );
 
   Map<String, Object?> toJson() => {
@@ -143,6 +151,7 @@ class AppSettings {
         'aiBaseUrl': aiBaseUrl,
         'localTier': localTier,
         'aiThinkHarder': aiThinkHarder,
+        'testBuilds': testBuilds,
       };
 
   factory AppSettings.fromJson(Map<String, Object?> j) => AppSettings(
@@ -168,6 +177,7 @@ class AppSettings {
         aiBaseUrl: j['aiBaseUrl'] as String?,
         localTier: j['localTier'] as String?,
         aiThinkHarder: j['aiThinkHarder'] as bool? ?? true,
+        testBuilds: j['testBuilds'] as bool?,
       );
 
   /// Validates and normalises a user-entered server URL.

@@ -46,6 +46,19 @@ void main() {
       expect(parseRelease({...releaseJson(), 'prerelease': true}), isNull);
     });
 
+    test('test builds are only read when asked for', () {
+      final dev = {...releaseJson(tag: 'dev-1.5.0-63', body: '- Assistant: fix follow-ups'), 'prerelease': true};
+      expect(parseRelease(dev), isNull);
+      final r = parseRelease(dev, allowTestBuilds: true)!;
+      expect(r.isTestBuild, isTrue);
+      expect(r.version, '1.5.0');
+      expect(r.build, 63);
+      expect(r.label, 'test build 63');
+      expect(r.notes, ['Assistant: fix follow-ups']);
+      // A normal release still parses on the test channel.
+      expect(parseRelease(releaseJson(), allowTestBuilds: true)!.isTestBuild, isFalse);
+    });
+
     test('bundled whats_new.json is valid and covers the pubspec version', () {
       final entries = parseWhatsNew(File('assets/whats_new.json').readAsStringSync());
       final pubspecVersion = RegExp(r'^version:\s*([\d.]+)', multiLine: true)
@@ -127,6 +140,46 @@ void main() {
       await app.postponeUpdate();
       expect(app.shouldPromptUpdate, isFalse);
       expect(app.availableUpdate, isNotNull); // banner stays
+    });
+
+    test('test channel: newest build of any kind; off: only normal releases', () async {
+      final releases = [
+        {...releaseJson(tag: 'dev-1.5.0-63'), 'prerelease': true},
+        releaseJson(tag: 'v1.4.1-60'),
+        {...releaseJson(tag: 'dev-1.5.0-61'), 'prerelease': true},
+      ];
+      final asked = <String>[];
+      final app = AppController(
+        credentials: CredentialStore(),
+        snapshots: SnapshotStore(dir),
+        settingsStore: SettingsStore(dir),
+        versionLoader: () async => ('1.5.0', 58),
+        whatsNewLoader: () async => whatsNew,
+        updates: UpdateService(
+          client: MockClient((req) async {
+            asked.add(req.url.path);
+            return req.url.path.endsWith('/releases/latest')
+                ? http.Response(jsonEncode(releases[1]), 200)
+                : http.Response(jsonEncode(releases), 200);
+          }),
+        ),
+      );
+      await app.init();
+      expect(app.testBuildsOn, isFalse); // not a dev build
+      expect(app.showTestBuildsSwitch, isFalse);
+      await app.checkForUpdates(force: true);
+      expect(app.availableUpdate?.build, 60);
+      expect(asked.last, endsWith('/releases/latest'));
+
+      await app.setTestBuilds(true);
+      expect(app.showTestBuildsSwitch, isTrue);
+      expect(app.availableUpdate?.build, 63);
+      expect(app.availableUpdate?.isTestBuild, isTrue);
+      expect(asked.last, endsWith('/releases'));
+
+      await app.setTestBuilds(false);
+      expect(app.availableUpdate?.build, 60);
+      expect(app.showTestBuildsSwitch, isTrue); // stays visible once found
     });
 
     test('same or older build → nothing offered', () async {

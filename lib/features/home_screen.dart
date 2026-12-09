@@ -131,7 +131,7 @@ class HomeScreen extends StatelessWidget {
       out.add(
         _Banner(
           icon: Icons.system_update_rounded,
-          message: 'Version ${update.version} is available.',
+          message: update.isTestBuild ? 'Test build ${update.build} is ready.' : 'Version ${update.version} is available.',
           action: 'Update',
           onAction: () => openUpdate(context, update),
         ),

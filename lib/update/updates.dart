@@ -4,6 +4,12 @@
 /// publish a GitHub Release tagged `v<version>-<build>` (e.g. `v1.1.0-42`),
 /// with notes taken from `assets/whats_new.json`. The app asks GitHub for the
 /// latest release and offers it when its build number is higher.
+///
+/// Test builds: every push to `dev` publishes a GitHub *pre-release* tagged
+/// `dev-<version>-<build>` (only the newest few are kept). `releases/latest`
+/// never returns pre-releases, so normal users don't see them. Apps on the
+/// test channel (builds from `dev`, or anyone who turns it on) look at
+/// recent releases of both kinds and take the newest build.
 library;
 
 import 'dart:async';
@@ -59,10 +65,17 @@ class ReleaseInfo {
     this.pageUrl,
     this.sha256,
     this.size,
+    this.isTestBuild = false,
   });
 
   final String version;
   final int build;
+
+  /// A pre-release from the `dev` branch.
+  final bool isTestBuild;
+
+  /// "1.5.0", or "test build 42" for a test build.
+  String get label => isTestBuild ? 'test build $build' : version;
 
   /// Bullet points from the release notes.
   final List<String> notes;
@@ -77,15 +90,19 @@ class ReleaseInfo {
   final int? size;
 }
 
-final _tagRe = RegExp(r'^v?(\d+\.\d+(?:\.\d+)?)-(\d+)$');
+final _tagRe = RegExp(r'^(dev-)?v?(\d+\.\d+(?:\.\d+)?)-(\d+)$');
 
-/// Reads GitHub's `releases/latest` JSON. Returns null if it isn't a release
-/// this app understands (wrong tag format, no APK attached).
-ReleaseInfo? parseRelease(Map<String, Object?> json) {
+/// Reads one release from GitHub's JSON. Returns null if it isn't a release
+/// this app understands (wrong tag format, no APK attached), or is a test
+/// build and [allowTestBuilds] is off.
+ReleaseInfo? parseRelease(Map<String, Object?> json, {bool allowTestBuilds = false}) {
   final tag = json['tag_name'] as String? ?? '';
   final m = _tagRe.firstMatch(tag);
   if (m == null) return null;
-  if (json['draft'] == true || json['prerelease'] == true) return null;
+  final isTest = m[1] != null;
+  if (json['draft'] == true) return null;
+  if (json['prerelease'] == true && !(isTest && allowTestBuilds)) return null;
+  if (isTest && !allowTestBuilds) return null;
 
   Uri? apk;
   String? sha;
@@ -104,8 +121,9 @@ ReleaseInfo? parseRelease(Map<String, Object?> json) {
   if (apk == null) return null;
 
   return ReleaseInfo(
-    version: m[1]!,
-    build: int.parse(m[2]!),
+    version: m[2]!,
+    build: int.parse(m[3]!),
+    isTestBuild: isTest,
     notes: bulletLines(json['body'] as String? ?? ''),
     apkUrl: apk,
     pageUrl: Uri.tryParse(json['html_url'] as String? ?? ''),
@@ -126,17 +144,31 @@ class UpdateService {
   final http.Client _http;
   final String repo;
 
+  static const _headers = {'Accept': 'application/vnd.github+json', 'User-Agent': 'TeachAssistPlus'};
+
   /// The latest published release, or null if there is none / GitHub is
-  /// unreachable. Only asks GitHub for public release info; nothing about the
-  /// user is sent.
-  Future<ReleaseInfo?> latest() async {
+  /// unreachable. With [testBuilds], the newest build of any kind, test
+  /// builds included. Only asks GitHub for public release info; nothing
+  /// about the user is sent.
+  Future<ReleaseInfo?> latest({bool testBuilds = false}) async {
     try {
-      final res = await _http.get(
-        Uri.parse('https://api.github.com/repos/$repo/releases/latest'),
-        headers: {'Accept': 'application/vnd.github+json', 'User-Agent': 'TeachAssistPlus'},
-      ).timeout(const Duration(seconds: 15));
+      if (!testBuilds) {
+        final res = await _http
+            .get(Uri.parse('https://api.github.com/repos/$repo/releases/latest'), headers: _headers)
+            .timeout(const Duration(seconds: 15));
+        if (res.statusCode != 200) return null;
+        return parseRelease((jsonDecode(res.body) as Map).cast<String, Object?>());
+      }
+      final res = await _http
+          .get(Uri.parse('https://api.github.com/repos/$repo/releases?per_page=20'), headers: _headers)
+          .timeout(const Duration(seconds: 15));
       if (res.statusCode != 200) return null;
-      return parseRelease((jsonDecode(res.body) as Map).cast<String, Object?>());
+      ReleaseInfo? best;
+      for (final r in jsonDecode(res.body) as List) {
+        final info = parseRelease((r as Map).cast<String, Object?>(), allowTestBuilds: true);
+        if (info != null && (best == null || info.build > best.build)) best = info;
+      }
+      return best;
     } catch (_) {
       return null;
     }

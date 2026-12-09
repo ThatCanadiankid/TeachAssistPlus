@@ -239,7 +239,7 @@ class _UpdateSheetState extends State<UpdateSheet> with WidgetsBindingObserver {
                   child: const Icon(Icons.system_update_rounded, color: Palette.coral),
                 ),
                 const SizedBox(width: 14),
-                Expanded(child: Text('Updating to ${r.version}', style: text.titleLarge)),
+                Expanded(child: Text('Updating to ${r.label}', style: text.titleLarge)),
               ],
             ),
             const SizedBox(height: 20),
@@ -328,16 +328,19 @@ Future<bool> showUpdateDialog(BuildContext context, ReleaseInfo update, {String?
         context: context,
         builder: (ctx) => AlertDialog(
           icon: const Icon(Icons.system_update_rounded, color: Palette.coral, size: 32),
-          title: const Text('Update available'),
+          title: Text(update.isTestBuild ? 'Test build available' : 'Update available'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  currentVersion == null
-                      ? 'Version ${update.version} is ready.'
-                      : 'Version ${update.version} is ready (you have $currentVersion).',
+                  update.isTestBuild
+                      ? 'Test build ${update.build} (${update.version}) from the dev branch is ready. '
+                          'It may be unfinished.'
+                      : currentVersion == null
+                          ? 'Version ${update.version} is ready.'
+                          : 'Version ${update.version} is ready (you have $currentVersion).',
                 ),
                 if (update.notes.isNotEmpty) ...[
                   const SizedBox(height: 14),

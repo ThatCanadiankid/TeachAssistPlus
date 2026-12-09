@@ -58,9 +58,10 @@ const toolSpecs = <ToolSpec>[
   ),
   ToolSpec(
     'what_if',
-    'Course mark and semester average if the student gets certain scores on their next assessment. '
-        'Uses how much past assessments of that kind were worth, unless weights are given. '
-        'Use for questions like "how much could my next test pull up my grade".',
+    'Course mark and semester average if the student gets certain scores on their next assessment, or on a '
+        'specific listed assessment that isn\'t marked yet. Uses how much past assessments of that kind were worth, '
+        'unless weights are given. Use for questions like "how much could my next test pull up my grade" or '
+        '"what if my Hamlet thesis gets 85".',
     {
       'type': 'object',
       'properties': {
@@ -79,6 +80,11 @@ const toolSpecs = <ToolSpec>[
           'type': 'number',
           'description': 'Only if the student says how much of their mark it is worth, as a percentage '
               '(e.g. "worth 15% of my mark" → 15).',
+        },
+        'assessment': {
+          'type': 'string',
+          'description': 'Only if the student names a specific assessment listed in the course (e.g. "Hamlet thesis"): '
+              'its name. If it isn\'t marked yet, its real weights are used; if it is, the score replaces its mark.',
         },
         'teachassist_weight': {
           'type': 'number',
@@ -319,6 +325,8 @@ class Toolbox {
         'note': 'The teacher shows levels; percentages are calculated from the marks and are approximate.',
       'weights_note': 'TeachAssist weights are points within each category, not percentages. counts_for is how '
           'much each assessment really counts toward the current mark.',
+      if (r.assessments.any((a) => a.isPending))
+        'not_marked_yet': [for (final a in r.assessments) if (a.isPending) a.name],
       'categories': [
         for (final c in r.categories)
           {
@@ -387,6 +395,10 @@ class Toolbox {
     String answer(List<Map<String, Object?>> results, Map<String, double> weights, String assumption) =>
         _whatIfAnswer(name, noun, current, semAvg, results, assumption, _round1(shareOfMark(r, weights) * 100))!;
     final mix = pattern.typicalWeights.isNotEmpty ? pattern.typicalWeights : overallMix(r);
+
+    // A specific assessment: its own weights, filled in or replaced.
+    final named = '${args['assessment'] ?? ''}'.trim();
+    if (named.isNotEmpty) return _whatIfAssessment(course, r, named, scores, base, semAvg, current);
 
     // The student gave TeachAssist's own weight number: spread it across the
     // categories like a usual one of this kind.
@@ -471,6 +483,98 @@ class Toolbox {
     }
   }
 
+  ToolOutcome _whatIfAssessment(
+    Course course,
+    CourseReport r,
+    String named,
+    List<double> scores,
+    Map<String, Object?> base,
+    double? semAvg,
+    double? current,
+  ) {
+    final s = snapshot()!;
+    final lower = named.toLowerCase();
+    final exact = [for (final a in r.assessments) if (a.name.toLowerCase() == lower) a];
+    final contains = [for (final a in r.assessments) if (a.name.toLowerCase().contains(lower)) a];
+    final target = exact.length == 1
+        ? exact.single
+        : contains.length == 1
+            ? contains.single
+            : findAssessment(s, named, courses: [course])?.assessment;
+    if (target == null) {
+      return ToolOutcome({
+        ...base,
+        'error': 'assessment_not_found',
+        'instruction': 'Couldn\'t tell which assessment "$named" is. Ask the student which one they mean.',
+        'not_marked_yet': [for (final a in r.assessments) if (a.isPending) a.name],
+        'all_assessments': [for (final a in r.assessments) a.name],
+      }, '');
+    }
+    final weights = plannedWeightsOf(target);
+    if (weights.isEmpty) {
+      return ToolOutcome({
+        ...base,
+        'error': 'no_weight',
+        'instruction': '"${target.name}" has no weight in TeachAssist, so it doesn\'t change the mark. Say so.',
+      }, '');
+    }
+    final pending = target.isPending;
+    final before = currentPercentOf(target);
+    final rows = [
+      for (final sc in scores)
+        if (markWithScore(r, target, sc) case final m?)
+          {
+            'score': sc,
+            'course_mark': _round1(m),
+            'change': _round1(m - (current ?? m)),
+            if (averageWith(s, course, m) case final avg?) 'semester_average': _round1(avg),
+          },
+    ];
+    final countsFor = _round1(shareOfMark(r, weights, included: !pending) * 100);
+    final cats = {for (final c in r.categories) c.key: c.name};
+    final weightText = [for (final e in weights.entries) '${cats[e.key] ?? e.key} ${_num(e.value)}'].join(', ');
+    final name = course.displayName;
+    final what = pending
+        ? 'It isn\'t marked yet. Its TeachAssist weights are $weightText, so it will count for about '
+            '${_p1(countsFor)} of your mark.'
+        : 'It\'s marked now (${before == null ? '?' : _p1(_round1(before))}); its weights are $weightText, so it '
+            'counts for about ${_p1(countsFor)} of your mark.';
+    String avgPart(Map<String, Object?> row) {
+      final a = row['semester_average'] as num?;
+      if (a == null || semAvg == null) return '';
+      if ((a - (row['course_mark']! as num)).abs() < 0.05 || (a - _round1(semAvg)).abs() < 0.05) return '';
+      return ', and your semester average ${pending ? 'from ${_p1(_round1(semAvg))} to' : 'would be'} ${_p1(a)}';
+    }
+
+    final String answer;
+    if (rows.length == 1) {
+      final row = rows.single;
+      final mark = _p1(row['course_mark']! as num);
+      final change = _change(row['change']! as num);
+      answer = pending
+          ? 'If you get ${_p0(row['score']! as num)} on "${target.name}", your $name mark would go'
+              '${current == null ? '' : ' from ${_p1(_round1(current))}'} to $mark ($change)${avgPart(row)}. $what'
+          : 'If you had gotten ${_p0(row['score']! as num)} on "${target.name}", your $name mark would be $mark '
+              '${current == null ? '' : 'instead of ${_p1(_round1(current))} '}($change)${avgPart(row)}. $what';
+    } else {
+      final list = [
+        for (final row in rows)
+          '${_p0(row['score']! as num)} → ${_p1(row['course_mark']! as num)} (${_change(row['change']! as num)})',
+      ].join(', ');
+      answer = 'Your $name mark is ${current == null ? 'not shown' : _p1(_round1(current))}. On "${target.name}": $list. $what';
+    }
+    return ToolOutcome({
+      ...base,
+      'assessment': target.name,
+      'status': pending ? 'not marked yet' : 'marked',
+      if (before != null) 'its_current_score': _round1(before),
+      'weights': weights,
+      'counts_for_percent_of_mark': countsFor,
+      'results': rows,
+      'answer': answer,
+    }, '');
+  }
+
   /// A ready-to-say answer, so even a small model has the right numbers.
   String? _whatIfAnswer(
     String name,
@@ -485,6 +589,7 @@ class Toolbox {
     String avgPart(Map<String, Object?> r, {bool short = false}) {
       final a = r['semester_average'] as num?;
       if (a == null || semAvg == null || (a - (r['course_mark']! as num)).abs() < 0.05) return '';
+      if (!short && (a - _round1(semAvg)).abs() < 0.05) return '';
       return short ? '; average ${_p1(a)}' : ', and your semester average from ${_p1(_round1(semAvg))} to ${_p1(a)}';
     }
 

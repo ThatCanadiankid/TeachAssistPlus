@@ -23,6 +23,8 @@ String buildSystemPrompt({
     ..writeln('Rules:')
     ..writeln('- Never calculate or estimate marks yourself. Every number you give must come from a tool result, '
         'the app\'s results under the question, or the course list below. Never guess a range like "low 90s".')
+    ..writeln('- A specific listed assessment that isn\'t marked yet ("my Hamlet thesis"): call what_if with its name '
+        'as assessment; its real weights are used.')
     ..writeln('- "How much could my next test change my mark": call what_if. If it says the weights are '
         'irregular or there is no history, ask the student how much the test is worth before giving one number. '
         'If they don\'t know, give the range and say clearly it is uncertain.')

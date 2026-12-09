@@ -59,6 +59,8 @@ final _weightWords = RegExp(
     r'how much (does|do|is|are|will|would)\b.*\b(count|matter)');
 final _followUpWords = RegExp(r'\b(this|that|it|those|these|then|same|instead|what about|how about|and if|what if)\b');
 final _numbers = RegExp(r'(?<![\w.])(\d{1,3}(?:\.\d+)?)\s*(%|percent)?');
+final _fraction = RegExp(r'(?<![\w.])(\d{1,3}(?:\.\d+)?)\s*(?:/|out of)\s*(\d{1,3}(?:\.\d+)?)');
+final _ifAnywhere = RegExp(r'\b(if|get|gets|got|getting|score|scores|scored)\b');
 
 /// The tool calls to run before asking the model, for questions the app
 /// can recognise. Empty when unsure (the model then uses tools itself).
@@ -88,7 +90,14 @@ List<PlannedCall> planCalls(
   for (final m in [share, taWeight].nonNulls.toList()..sort((a, b) => b.start - a.start)) {
     rest = rest.replaceRange(m.start, m.end, ' ');
   }
+  // "8/10" or "8 out of 10" is a score of 80%.
+  final fractions = [
+    for (final m in _fraction.allMatches(rest))
+      if (double.parse(m.group(2)!) case final d when d > 0) double.parse(m.group(1)!) / d * 100,
+  ];
+  rest = rest.replaceAll(_fraction, ' ');
   final numbers = [
+    ...fractions.where((v) => v <= 100).map((v) => (v * 10).round() / 10),
     for (final m in _numbers.allMatches(rest))
       if (double.parse(m.group(1)!) case final v when v <= 100 && (v >= 20 || m.group(2) != null)) v,
   ];
@@ -99,6 +108,23 @@ List<PlannedCall> planCalls(
       (_ifWords.hasMatch(q) ||
           (kindWord != null && (_nextWords.hasMatch(q) || _effectWords.hasMatch(q))));
   final wantsWeights = !wantsFinal && !wantsWhatIf && _weightWords.hasMatch(q);
+
+  // A specific assessment ("what if my Hamlet thesis gets 85?"): its real
+  // weights. "Next" with one that's already marked means a new one instead.
+  final mention = findAssessment(snapshot, question, courses: courses.isNotEmpty ? courses : null);
+  if (mention != null &&
+      !wantsFinal &&
+      !(mention.assessment.isPending == false && _nextWords.hasMatch(q) && kindWord != null) &&
+      (numbers.isNotEmpty || _perfectWords.hasMatch(q) || _ifAnywhere.hasMatch(q))) {
+    final scores = <double>{if (_perfectWords.hasMatch(q)) 100, ...numbers}.toList();
+    return [
+      PlannedCall('what_if', {
+        'course': mention.course.code,
+        'assessment': mention.assessment.name,
+        'scores': scores.isEmpty ? [100, 90, 80, 70] : scores,
+      }),
+    ];
+  }
 
   if (wantsFinal && courseCode != null) {
     final goal = courses.length == 1 ? courseGoals[courses.single.key] : null;
@@ -118,6 +144,7 @@ List<PlannedCall> planCalls(
       PlannedCall('what_if', {
         'course': courseCode,
         'kind': parseKind(kindWord)?.name ?? before['kind'] ?? 'test',
+        if (kindWord == null && before['assessment'] != null) 'assessment': before['assessment'],
         'scores': scores.isNotEmpty ? scores : before['scores'] ?? [100, 90, 80, 70],
         if (share != null) 'total_weight_percent': double.parse(share.group(2)!),
         if (taWeight != null) 'teachassist_weight': double.parse(taWeight.group(1)!),

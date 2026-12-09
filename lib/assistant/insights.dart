@@ -428,3 +428,111 @@ bool weightsAreMarkCounts(CourseReport r) {
   }
   return all >= 4 && same >= all * 0.8;
 }
+
+// ---------------------------------------------------------------------------
+// One specific assessment ("my Hamlet thesis")
+// ---------------------------------------------------------------------------
+
+/// The course mark if [target] got [percent] in every category it has:
+/// fills in an assessment that isn't marked yet (using its real weights),
+/// or replaces the mark of one that is.
+double? markWithScore(CourseReport r, Assessment target, double percent) {
+  final changed = [
+    for (final a in r.assessments)
+      identical(a, target)
+          ? Assessment(
+              name: a.name,
+              feedback: a.feedback,
+              marks: [
+                for (final m in a.marks)
+                  m.status == MarkStatus.noMark || m.weight <= 0
+                      ? m
+                      : CategoryMark(
+                          categoryKey: m.categoryKey,
+                          status: MarkStatus.counted,
+                          score: (m.outOf ?? 100) * percent / 100,
+                          outOf: m.outOf ?? 100,
+                          weight: m.weight,
+                        ),
+              ],
+            )
+          : a,
+  ];
+  return courseMark(r.categories, changed);
+}
+
+/// The weights an assessment has (or will have once marked), per category.
+Map<String, double> plannedWeightsOf(Assessment a) => {
+      for (final m in a.marks)
+        if (m.status != MarkStatus.noMark && m.weight > 0) m.categoryKey: m.weight,
+    };
+
+/// Its current score across categories, or null if not marked.
+double? currentPercentOf(Assessment a) {
+  var got = 0.0;
+  var weight = 0.0;
+  for (final m in a.marks) {
+    if (m.countsTowardMark && m.percent != null) {
+      got += m.percent! * m.weight;
+      weight += m.weight;
+    }
+  }
+  return weight == 0 ? null : got / weight;
+}
+
+/// Words that say what kind of thing it is, not which one.
+const _genericAssessmentWords = {
+  'test', 'tests', 'quiz', 'quizzes', 'unit', 'assignment', 'assignments', 'project', 'next', 'last', 'this',
+  'that', 'what', 'mark', 'marks', 'grade', 'grades', 'would', 'could', 'should', 'with', 'from', 'about', 'have',
+  'were', 'gets', 'scored', 'score', 'final', 'exam', 'course', 'class', 'average', 'percent', 'much', 'many',
+  'bring', 'raise', 'pull', 'drop', 'they', 'them', 'there', 'their', 'when', 'will', 'into', 'your', 'mine',
+};
+
+List<String> _words(String s) => RegExp(r'[a-z0-9]+').allMatches(s.toLowerCase()).map((m) => m.group(0)!).toList();
+
+bool _sameWord(String a, String b) =>
+    a == b || (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a)));
+
+/// An assessment named in a question, e.g. "Hamlet thesis" →
+/// "Hamlet Thesis and Response".
+class AssessmentMention {
+  const AssessmentMention(this.course, this.assessment);
+  final Course course;
+  final Assessment assessment;
+}
+
+/// Finds the assessment a question is about, by its distinctive words
+/// ("hamlet", "thesis"; not "test" or words of the course's own name).
+/// Searches [courses] (or every course with marks). Null when none, or when
+/// it's unclear which.
+AssessmentMention? findAssessment(GradesSnapshot s, String question, {List<Course>? courses}) {
+  final asked = _words(question).where((w) => !_genericAssessmentWords.contains(w)).toList();
+  if (asked.isEmpty) return null;
+  final pool = courses ?? [for (final c in s.home.courses) if (!c.isPlaceholder) c];
+  var best = 0.0;
+  final top = <AssessmentMention>[];
+  for (final c in pool) {
+    final report = s.reports[c.key];
+    if (report == null) continue;
+    final courseWords = {..._words(c.name), ..._words(c.baseCode)};
+    for (final a in report.assessments) {
+      final name = _words(a.name).where((w) => !_genericAssessmentWords.contains(w) && !courseWords.contains(w));
+      var score = 0.0;
+      for (final w in name.toSet()) {
+        if (asked.any((q) => _sameWord(q, w))) score += w.length >= 4 ? 1 : 0.5;
+      }
+      if (score < 1) continue;
+      // Not marked yet is the likelier subject of "what if".
+      if (a.isPending) score += 0.25;
+      if (score > best) {
+        best = score;
+        top
+          ..clear()
+          ..add(AssessmentMention(c, a));
+      } else if (score == best) {
+        top.add(AssessmentMention(c, a));
+      }
+    }
+  }
+  return top.length == 1 ? top.single : null;
+}

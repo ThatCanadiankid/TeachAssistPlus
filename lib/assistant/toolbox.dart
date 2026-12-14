@@ -226,7 +226,27 @@ class Toolbox {
     }
     final now = _now();
     final goals = settings().courseGoals;
+    final avg = semesterAverage(s, at: now);
+    final goal = settings().averageGoal;
+    String toGo(double mark, double target) =>
+        mark >= target ? 'reached' : '${(target - mark).toStringAsFixed(1)} to go';
+    final current = [
+      for (final c in s.home.courses)
+        if (!c.isPlaceholder && isCurrentCourse(c, now)) c,
+    ];
+    final courseText = [
+      for (final c in current)
+        if (courseMarkOf(c, s.reports[c.key]) case final m?)
+          '${c.displayName} ${looksLikeLevel(c.currentMarkText) ? c.currentMarkText : _p1(_round1(m))}'
+              '${goals[c.key] == null ? '' : ' (goal ${_p0(goals[c.key]!)}, ${toGo(m, goals[c.key]!)})'}',
+    ].join(', ');
+    final answer = avg == null
+        ? null
+        : 'Your semester average is ${_p1(_round1(avg))}'
+            '${goal == null ? '' : avg >= goal ? ', so you\'ve reached your ${_p0(goal)} goal' : '. Your goal is ${_p0(goal)}, so you\'re ${(goal - avg).toStringAsFixed(1)} away'}.'
+            '${courseText.isEmpty ? '' : ' Your courses: $courseText.'}';
     return ToolOutcome({
+      'answer': ?answer,
       'updated': s.fetchedAt.toIso8601String(),
       'semester_average': semesterAverage(s, at: now) == null ? null : _round1(semesterAverage(s, at: now)!),
       'average_goal': settings().averageGoal,

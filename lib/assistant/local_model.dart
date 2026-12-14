@@ -78,6 +78,12 @@ class LocalBackend extends AssistantBackend {
   @override
   String get label => '${tierInfo[tier]!.modelName} (on this phone)';
 
+  /// The Lite model (0.6B) is too small to call tools or think reliably: it
+  /// prints fake tool calls, or thinks until it runs out of room and says
+  /// nothing. It just phrases the app's answers.
+  @override
+  bool get usesTools => tier == LocalTier.standard;
+
   @override
   Future<AssistantReply> respond({
     required String system,
@@ -109,17 +115,18 @@ class LocalBackend extends AssistantBackend {
     } catch (e) {
       throw AssistantException('The on-device AI couldn\'t start ($e). Try restarting the app.');
     }
-    final thinking = thinkHarder && variantFor(tier).supportsThinking;
+    final thinking = usesTools && thinkHarder && variantFor(tier).supportsThinking;
     final chat = await model.openChat(
       tools: [
-        for (final t in toolSpecs) Tool(name: t.name, description: t.description, parameters: t.parameters),
+        if (usesTools)
+          for (final t in toolSpecs) Tool(name: t.name, description: t.description, parameters: t.parameters),
       ],
-      supportsFunctionCalls: true,
+      supportsFunctionCalls: usesTools,
       enableThinking: thinking,
       systemInstruction: instructions,
       // Thinking takes tokens too.
-      maxOutputTokens: thinking ? 1500 : 700,
-      temperature: 0.3,
+      maxOutputTokens: thinking ? 1500 : usesTools ? 700 : 400,
+      temperature: usesTools ? 0.3 : 0.2,
     );
 
     final steps = <String>[];
@@ -140,9 +147,8 @@ class LocalBackend extends AssistantBackend {
               break;
           }
         }
-        if (calls.isEmpty) {
-          // Small models sometimes leave their reasoning inline.
-          final answer = text.toString().replaceAll(RegExp(r'<think>[\s\S]*?(</think>|$)'), '').trim();
+        if (calls.isEmpty || !usesTools) {
+          final answer = cleanLocalReply(text.toString());
           if (answer.isEmpty) throw const AssistantException('The on-device AI gave an empty answer. Try rephrasing.');
           return AssistantReply(answer, steps);
         }
@@ -166,3 +172,37 @@ class LocalBackend extends AssistantBackend {
 }
 
 String _clip(String s, int n) => s.length <= n ? s : '${s.substring(0, n)}…';
+
+/// Tidies what a small on-device model wrote: drops reasoning left inline,
+/// tool calls it printed as text instead of making them, mentions of the
+/// app's tool names, and "Response:"/"Explanation:" scaffolding.
+String cleanLocalReply(String raw) {
+  var t = raw
+      .replaceAll(RegExp(r'<think>[\s\S]*?(</think>|$)'), '')
+      .replaceAll(RegExp(r'<(tool_code|tool_call|function_call|tool)>[\s\S]*?(</\1>|$)'), '')
+      .replaceAll(RegExp(r'```(tool_code|tool_call|json)?[\s\S]*?```'), '');
+  // Only the app's internal names ("Advanced Functions" must survive).
+  final toolNames = RegExp(r'\b(get_overview|get_course|what_if|needed_on_final|explain_weights)\b');
+  final lines = <String>[];
+  var skipping = false;
+  for (var line in t.split('\n')) {
+    final label = RegExp(r'^\s*\**\s*(response|answer|explanation|reasoning|note)\s*:?\s*\**\s*:?\s*', caseSensitive: false);
+    final m = label.firstMatch(line);
+    if (m != null) {
+      final name = m.group(1)!.toLowerCase();
+      // Keep the answer itself; drop the explanation of how it was found.
+      skipping = name == 'explanation' || name == 'reasoning';
+      line = line.substring(m.end);
+      if (line.trim().isEmpty) continue;
+    }
+    if (skipping) continue;
+    // Sentences about tools and functions are scaffolding, not answers.
+    final kept = [
+      for (final sentence in line.split(RegExp(r'(?<=[.!?])\s+')))
+        if (!toolNames.hasMatch(sentence)) sentence,
+    ].join(' ');
+    if (kept.trim().isNotEmpty || line.trim().isEmpty) lines.add(kept);
+  }
+  t = lines.join('\n').replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
+  return t;
+}

@@ -51,7 +51,7 @@ final _effectWords = RegExp(
 final _perfectWords = RegExp(r'\b(perfect|ace|aced|full marks|100 ?%|a hundred)');
 final _overviewWords = RegExp(
     r'\b(average|overall|how am i doing|which (course|class|subject)|what (course|class|subject)|lowest|highest|'
-    r'best|worst|pulling|dragging|all my (courses|marks|classes|grades))\b');
+    r'best|worst|pulling|dragging|all my (courses|marks|classes|grades)|goal|goals|target|on track)\b');
 final _worth = RegExp(r'worth\s+(about\s+|around\s+)?(\d{1,3}(?:\.\d+)?)\s*(%|percent)');
 final _taWeight = RegExp(r'\b(?:weight|weights|weighs|weighted|weighting)\s*(?:of|is|=|:|at)?\s*(\d{1,3}(?:\.\d+)?)(?!\s*(?:%|percent|\.\d))');
 final _weightWords = RegExp(
@@ -182,6 +182,20 @@ String groundingNote(List<(String tool, Map<String, Object?> result)> results, {
           'what the student asked. If it has an "instruction", follow it.]',
       for (final (tool, result) in results) '$tool: ${jsonEncode(result)}',
     ].join('\n');
+
+/// For a small model: just the app's ready-made answers, as sentences.
+String plainGroundingNote(List<Map<String, Object?>> results) {
+  final lines = [
+    for (final r in results)
+      if (r['answer'] case final String a)
+        a
+      else if (r['instruction'] case final String i)
+        i,
+  ];
+  if (lines.isEmpty) return '';
+  return 'The app worked out (use these numbers exactly, and say them in your own words):\n'
+      '${lines.map((l) => '- $l').join('\n')}';
+}
 
 /// The correction sent when an answer used numbers the app didn't produce.
 String correctionNote(List<String> bad, List<String> answers) => [

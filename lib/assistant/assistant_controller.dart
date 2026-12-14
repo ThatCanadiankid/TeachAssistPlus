@@ -309,12 +309,16 @@ class AssistantController extends ChangeNotifier {
     AssistantBackend? backend;
     try {
       backend = await _backend();
+      final ai = backend;
+      // Small models get a short prompt and the app's answers as sentences.
+      final small = !ai.usesTools;
       final system = buildSystemPrompt(
         snapshot: app.snapshot,
         settings: app.settings,
         facts: await memory.facts(),
         now: _now(),
         demo: app.isDemo,
+        compact: small,
       );
 
       // 1. Questions the app recognises are worked out before the model
@@ -330,17 +334,32 @@ class AssistantController extends ChangeNotifier {
           addStep(outcome.step);
         }
       }
-      final message = grounded.isEmpty
-          ? q
-          : '$q\n\n${groundingNote(grounded, followUp: plan.any((c) => c.followUp))}';
+      final note = grounded.isEmpty
+          ? ''
+          : small
+              ? plainGroundingNote([for (final (_, r) in grounded) r])
+              : groundingNote(grounded, followUp: plan.any((c) => c.followUp));
+      final message = note.isEmpty ? q : '$q\n\n$note';
 
-      var reply = await backend.respond(
-        system: system,
-        history: history,
-        message: message,
-        runTool: runTool,
-        onStep: addStep,
-      );
+      List<String> answers() => [
+            for (final e in evidence)
+              if (e['answer'] case final String a) a,
+          ];
+
+      /// The model's answer, or the app's own when the model fails and the
+      /// app has already worked the question out.
+      Future<AssistantReply> ask(List<ChatTurn> turns, String text) async {
+        try {
+          return await ai.respond(system: system, history: turns, message: text, runTool: runTool, onStep: addStep);
+        } on AssistantException catch (e) {
+          final own = answers();
+          if (own.isEmpty) rethrow;
+          if (!isLocal) error = '${e.message} This answer was worked out by the app instead.';
+          return AssistantReply(own.join('\n\n'), const []);
+        }
+      }
+
+      var reply = await ask(history, message);
 
       // 2. Every percentage in the answer must come from the app.
       List<String> check(String text) {
@@ -353,18 +372,11 @@ class AssistantController extends ChangeNotifier {
           rangeSupport: numbersIn(worked),
         );
       }
-      List<String> answers() => [
-            for (final e in evidence)
-              if (e['answer'] case final String a) a,
-          ];
       var bad = check(reply.text);
       if (bad.isNotEmpty) {
-        final retry = await backend.respond(
-          system: system,
-          history: [...history, ChatTurn(fromUser: true, text: message), ChatTurn(fromUser: false, text: reply.text)],
-          message: correctionNote(bad, answers()),
-          runTool: runTool,
-          onStep: addStep,
+        final retry = await ask(
+          [...history, ChatTurn(fromUser: true, text: message), ChatTurn(fromUser: false, text: reply.text)],
+          correctionNote(bad, answers()),
         );
         bad = check(retry.text);
         final good = answers();

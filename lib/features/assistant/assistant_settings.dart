@@ -95,9 +95,12 @@ class _AssistantSettingsTilesState extends State<AssistantSettingsTiles> {
                 secondary: const Icon(Icons.psychology_rounded),
                 title: const Text('Think longer'),
                 subtitle: Text(
-                  a.isLocal
-                      ? 'Thinks before answering. More careful, but noticeably slower on a phone'
-                      : 'More careful answers. A little slower, and uses more of your API credit',
+                  a.isLocal && a.localTier == LocalTier.lite
+                      ? 'The Lite model is too small to think first; it phrases the app\'s own answers. '
+                          'The Standard model can'
+                      : a.isLocal
+                          ? 'Thinks before answering. More careful, but noticeably slower on a phone'
+                          : 'More careful answers. A little slower, and uses more of your API credit',
                   style: muted,
                 ),
                 value: a.app.settings.aiThinkHarder,

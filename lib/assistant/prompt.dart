@@ -15,7 +15,9 @@ String buildSystemPrompt({
   required List<MemoryFact> facts,
   required DateTime now,
   bool demo = false,
+  bool compact = false,
 }) {
+  if (compact) return _compactPrompt(snapshot: snapshot, settings: settings, facts: facts, now: now, demo: demo);
   final b = StringBuffer()
     ..writeln('You are the study assistant in Teach Assist Plus, an unofficial app that shows a high school '
         'student their YRDSB TeachAssist marks. Today is ${_date(now)}.')
@@ -85,4 +87,43 @@ String buildSystemPrompt({
 String _date(DateTime t) {
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   return '${months[t.month - 1]} ${t.day}, ${t.year}';
+}
+
+
+/// For the small on-device model: no tools, a few plain rules, the course
+/// list. The app puts its own results under each question.
+String _compactPrompt({
+  required GradesSnapshot? snapshot,
+  required AppSettings settings,
+  required List<MemoryFact> facts,
+  required DateTime now,
+  required bool demo,
+}) {
+  final b = StringBuffer()
+    ..writeln('You help a high school student understand their marks. Today is ${_date(now)}.')
+    ..writeln('Rules: Answer in 1 to 3 short sentences of plain text. Only use numbers from "The app worked out" '
+        'under the question or from the course list below. Never calculate or guess numbers. If you don\'t have '
+        'the numbers, say the student can ask about one course, like "What if I get 90% on my next math test?"');
+  if (demo) b.writeln('These are made-up demo marks.');
+  if (snapshot != null) {
+    b.writeln('Courses:');
+    for (final c in snapshot.home.courses) {
+      if (c.isPlaceholder || !isCurrentCourse(c, now)) continue;
+      final r = snapshot.reports[c.key];
+      final mark = courseMarkOf(c, r);
+      final text = c.currentMarkText ?? r?.reportedMarkText;
+      final shown = looksLikeLevel(text) ? text! : mark != null ? '${mark.toStringAsFixed(1)}%' : 'hidden';
+      final goal = settings.courseGoals[c.key];
+      b.writeln('- ${c.displayName}: $shown${goal == null ? '' : ', goal ${goal.round()}%'}');
+    }
+    final avg = semesterAverage(snapshot, at: now);
+    if (avg != null) {
+      final goal = settings.averageGoal;
+      b.writeln('Semester average: ${avg.toStringAsFixed(1)}%${goal == null ? '' : ', goal ${goal.round()}%'}');
+    }
+  }
+  if (facts.isNotEmpty) {
+    b.writeln('Notes about the student: ${facts.map((f) => f.text).join('; ')}');
+  }
+  return b.toString().trim();
 }

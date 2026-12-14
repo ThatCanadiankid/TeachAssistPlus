@@ -26,6 +26,7 @@ class AppSettings {
     this.localTier,
     this.aiThinkHarder = true,
     this.testBuilds,
+    this.lastSeenBuild,
   });
 
   static const defaultServerUrl = 'https://ta.yrdsb.ca';
@@ -89,6 +90,10 @@ class AppSettings {
   /// is shown in Settings.
   final bool? testBuilds;
 
+  /// The last build whose notes were shown (test builds all share one
+  /// version number, so "What's new" for them goes by build).
+  final int? lastSeenBuild;
+
   bool get needsOnboarding => onboardingVersion < currentOnboardingVersion;
 
   /// Pass `null` for [averageGoal] to clear it; leave it out to keep it.
@@ -111,6 +116,7 @@ class AppSettings {
     String? localTier,
     bool? aiThinkHarder,
     bool? testBuilds,
+    int? lastSeenBuild,
   }) =>
       AppSettings(
         serverUrl: serverUrl ?? this.serverUrl,
@@ -131,6 +137,7 @@ class AppSettings {
         localTier: localTier ?? this.localTier,
         aiThinkHarder: aiThinkHarder ?? this.aiThinkHarder,
         testBuilds: testBuilds ?? this.testBuilds,
+        lastSeenBuild: lastSeenBuild ?? this.lastSeenBuild,
       );
 
   Map<String, Object?> toJson() => {
@@ -152,6 +159,7 @@ class AppSettings {
         'localTier': localTier,
         'aiThinkHarder': aiThinkHarder,
         'testBuilds': testBuilds,
+        'lastSeenBuild': lastSeenBuild,
       };
 
   factory AppSettings.fromJson(Map<String, Object?> j) => AppSettings(
@@ -178,6 +186,7 @@ class AppSettings {
         localTier: j['localTier'] as String?,
         aiThinkHarder: j['aiThinkHarder'] as bool? ?? true,
         testBuilds: j['testBuilds'] as bool?,
+        lastSeenBuild: (j['lastSeenBuild'] as num?)?.toInt(),
       );
 
   /// Validates and normalises a user-entered server URL.

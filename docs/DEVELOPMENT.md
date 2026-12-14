@@ -47,6 +47,7 @@ Every push to `dev` publishes a **test build**: a GitHub pre-release tagged `dev
 - On a normal build, tap the version in Settings → About seven times to show the **Test builds** switch.
 - Turning it off goes back to normal releases. Android can't install an older build over a newer one, so you stay on the test build until the next normal release (which always has a higher build number).
 - Normal users never see test builds: the app's normal check uses `releases/latest`, which skips pre-releases.
+- After updating, a test build shows "What's new" with the notes of every test build since the last one you saw (fetched from GitHub on first launch), since they all share one version number.
 
 ## Release signing
 

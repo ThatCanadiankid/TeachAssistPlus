@@ -392,7 +392,7 @@ Future<void> showWhatsNew(BuildContext context, List<WhatsNewEntry> entries) {
                 ),
                 const SizedBox(width: 14),
                 Expanded(
-                  child: Text("What's new in ${entries.first.version}", style: text.titleLarge),
+                  child: Text("What's new in ${entries.first.name}", style: text.titleLarge),
                 ),
               ],
             ),
@@ -400,7 +400,7 @@ Future<void> showWhatsNew(BuildContext context, List<WhatsNewEntry> entries) {
             for (final (i, e) in entries.indexed) ...[
               if (i > 0) ...[
                 const SizedBox(height: 10),
-                Text('Version ${e.version}', style: text.titleSmall?.copyWith(color: colors.muted)),
+                Text(e.heading, style: text.titleSmall?.copyWith(color: colors.muted)),
                 const SizedBox(height: 8),
               ],
               ..._bullets(e.changes),

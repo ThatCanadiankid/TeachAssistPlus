@@ -38,7 +38,8 @@ class AppController extends ChangeNotifier {
     this.versionLoader,
     this.whatsNewLoader,
     this.system = const SystemBridge(),
-  });
+    bool? testBuildApp,
+  }) : isTestBuild = testBuildApp ?? isTestBuildApp;
 
   final CredentialStore credentials;
   final SnapshotStore snapshots;
@@ -53,6 +54,9 @@ class AppController extends ChangeNotifier {
 
   /// Notification / battery permissions.
   final SystemBridge system;
+
+  /// This app was built from `dev` (overridable in tests).
+  final bool isTestBuild;
 
   /// The AI assistant (set up after construction; null in some tests).
   AssistantController? assistant;
@@ -104,6 +108,7 @@ class AppController extends ChangeNotifier {
     savedUsername = await credentials.username();
     passwordRemembered = await credentials.hasPassword();
     await _loadVersionAndWhatsNew();
+    unawaited(_loadTestBuildNotes());
     unawaited(checkForUpdates(force: true));
 
     if (settings.needsOnboarding) {
@@ -394,10 +399,42 @@ class AppController extends ChangeNotifier {
     if (whatsNew.isEmpty) await _setSettings(settings.copyWith(lastSeenVersion: appVersion));
   }
 
+  /// Test builds all share a version number, so their notes come from
+  /// GitHub by build: every build since the last one seen (including ones
+  /// skipped). Runs after startup so it doesn't slow it down.
+  Future<void> _loadTestBuildNotes() async {
+    final build = appBuild;
+    final service = updates;
+    if (build == null) return;
+    final seen = settings.lastSeenBuild;
+    if (!isTestBuild || service == null || (seen != null && seen >= build)) {
+      if (seen != build) await _setSettings(settings.copyWith(lastSeenBuild: build));
+      return;
+    }
+    // First time (no build recorded yet): just this build's notes.
+    final releases = await service.releasesBetween(after: seen ?? build - 1, upTo: build);
+    if (releases == null) return; // offline: try again next time
+    final entries = [
+      for (final r in releases)
+        if (r.notes.isNotEmpty)
+          WhatsNewEntry(
+            version: r.version,
+            title: r.isTestBuild ? 'Test build ${r.build}' : null,
+            changes: r.notes,
+          ),
+    ];
+    if (entries.isEmpty) {
+      await _setSettings(settings.copyWith(lastSeenBuild: build));
+      return;
+    }
+    whatsNew = [...entries, ...whatsNew];
+    notifyListeners();
+  }
+
   /// The user has read the "What's new" summary.
   Future<void> dismissWhatsNew() async {
     whatsNew = const [];
-    await _setSettings(settings.copyWith(lastSeenVersion: appVersion));
+    await _setSettings(settings.copyWith(lastSeenVersion: appVersion, lastSeenBuild: appBuild));
   }
 
   /// Asks GitHub whether a newer build exists. Without [force], at most
@@ -406,10 +443,10 @@ class AppController extends ChangeNotifier {
   static const isTestBuildApp = bool.fromEnvironment('TAP_TEST_BUILD');
 
   /// Whether this app updates to test builds.
-  bool get testBuildsOn => settings.testBuilds ?? isTestBuildApp;
+  bool get testBuildsOn => settings.testBuilds ?? isTestBuild;
 
   /// Whether Settings shows the "Test builds" switch.
-  bool get showTestBuildsSwitch => isTestBuildApp || settings.testBuilds != null;
+  bool get showTestBuildsSwitch => isTestBuild || settings.testBuilds != null;
 
   Future<void> setTestBuilds(bool on) async {
     await _setSettings(settings.copyWith(testBuilds: on));

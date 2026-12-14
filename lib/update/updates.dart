@@ -173,6 +173,27 @@ class UpdateService {
       return null;
     }
   }
+
+  /// Releases (test builds included) with a build number after [after], up
+  /// to [upTo], newest first: the notes for a test-build update. Null when
+  /// GitHub can't be reached.
+  Future<List<ReleaseInfo>?> releasesBetween({required int after, required int upTo}) async {
+    try {
+      final res = await _http
+          .get(Uri.parse('https://api.github.com/repos/$repo/releases?per_page=30'), headers: _headers)
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode != 200) return null;
+      final out = [
+        for (final r in jsonDecode(res.body) as List)
+          if (parseRelease((r as Map).cast<String, Object?>(), allowTestBuilds: true) case final info?
+              when info.build > after && info.build <= upTo)
+            info,
+      ]..sort((a, b) => b.build.compareTo(a.build));
+      return out;
+    } catch (_) {
+      return null;
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -180,10 +201,17 @@ class UpdateService {
 // ---------------------------------------------------------------------------
 
 class WhatsNewEntry {
-  const WhatsNewEntry({required this.version, required this.changes, this.date});
+  const WhatsNewEntry({required this.version, required this.changes, this.date, this.title});
   final String version;
   final String? date;
   final List<String> changes;
+
+  /// "Test build 42" (test builds share a version number); null for a
+  /// normal release.
+  final String? title;
+
+  String get heading => title ?? 'Version $version';
+  String get name => title ?? version;
 }
 
 List<WhatsNewEntry> parseWhatsNew(String json) => [

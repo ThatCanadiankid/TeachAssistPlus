@@ -182,6 +182,80 @@ void main() {
       expect(app.showTestBuildsSwitch, isTrue); // stays visible once found
     });
 
+    group('test-build notes', () {
+      Map<String, Object?> dev(int build, String note) =>
+          {...releaseJson(tag: 'dev-1.5.0-$build', body: '- $note'), 'prerelease': true};
+      final releases = [
+        dev(37, 'Basic mode'),
+        dev(36, 'History fix'),
+        releaseJson(tag: 'v1.4.1-27', body: '- Bug fixes.'),
+        dev(35, 'Lite fixes'),
+      ];
+
+      AppController testApp({required int build, bool online = true, bool testBuild = true}) => AppController(
+            credentials: CredentialStore(),
+            snapshots: SnapshotStore(dir),
+            settingsStore: SettingsStore(dir),
+            versionLoader: () async => ('1.5.0', build),
+            whatsNewLoader: () async => '[{"version":"1.5.0","changes":["AI assistant"]}]',
+            testBuildApp: testBuild,
+            updates: UpdateService(
+              client: MockClient((req) async => !online
+                  ? http.Response('', 503)
+                  : req.url.path.endsWith('/latest')
+                      ? http.Response(jsonEncode(releases[2]), 200)
+                      : http.Response(jsonEncode(releases), 200)),
+            ),
+          );
+
+      test('every build since the last one seen, newest first', () async {
+        await SettingsStore(dir).save(const AppSettings(lastSeenVersion: '1.5.0', lastSeenBuild: 34));
+        final app = testApp(build: 37);
+        await app.init();
+        await pumpEventQueue();
+        expect(app.whatsNew.map((e) => e.heading), ['Test build 37', 'Test build 36', 'Test build 35']);
+        expect(app.whatsNew.first.name, 'Test build 37');
+        expect(app.whatsNew.map((e) => e.changes.single), ['Basic mode', 'History fix', 'Lite fixes']);
+
+        await app.dismissWhatsNew();
+        final again = testApp(build: 37);
+        await again.init();
+        await pumpEventQueue();
+        expect(again.whatsNew, isEmpty);
+      });
+
+      test('the first time, just this build\'s notes', () async {
+        await SettingsStore(dir).save(const AppSettings(lastSeenVersion: '1.5.0'));
+        final app = testApp(build: 36);
+        await app.init();
+        await pumpEventQueue();
+        expect(app.whatsNew.map((e) => e.heading), ['Test build 36']);
+      });
+
+      test('offline: shown next time instead', () async {
+        await SettingsStore(dir).save(const AppSettings(lastSeenVersion: '1.5.0', lastSeenBuild: 36));
+        final offline = testApp(build: 37, online: false);
+        await offline.init();
+        await pumpEventQueue();
+        expect(offline.whatsNew, isEmpty);
+        expect((await SettingsStore(dir).load()).lastSeenBuild, 36);
+
+        final online = testApp(build: 37);
+        await online.init();
+        await pumpEventQueue();
+        expect(online.whatsNew.map((e) => e.heading), ['Test build 37']);
+      });
+
+      test('normal builds don\'t look for test-build notes', () async {
+        await SettingsStore(dir).save(const AppSettings(lastSeenVersion: '1.5.0', lastSeenBuild: 30));
+        final app = testApp(build: 40, testBuild: false);
+        await app.init();
+        await pumpEventQueue();
+        expect(app.whatsNew, isEmpty);
+        expect((await SettingsStore(dir).load()).lastSeenBuild, 40);
+      });
+    });
+
     test('same or older build → nothing offered', () async {
       final app = make(version: '1.1.0', build: 57, latest: releaseJson(tag: 'v1.1.0-57'));
       await app.init();

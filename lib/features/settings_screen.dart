@@ -309,7 +309,7 @@ class _VersionTextState extends State<_VersionText> {
     final app = widget.app;
     final text = app.appVersion == null
         ? 'Version unknown'
-        : 'You have version ${app.appVersion} (${AppController.isTestBuildApp ? 'test build' : 'build'} ${app.appBuild})';
+        : 'You have version ${app.appVersion} (${app.isTestBuild ? 'test build' : 'build'} ${app.appBuild})';
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: app.showTestBuildsSwitch

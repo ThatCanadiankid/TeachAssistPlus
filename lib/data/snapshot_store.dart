@@ -31,6 +31,9 @@ class SnapshotStore {
   File get _historyFile => File('${directory.path}/history.json');
   File get _bgHomeFile => File('${directory.path}/bg_home.json');
 
+  /// Exists once the history recorded by older versions has been cleaned.
+  File get _cleanedMarker => File('${directory.path}/history_cleaned_v1');
+
   Future<GradesSnapshot?> load() async {
     try {
       if (!await _snapshotFile.exists()) return null;
@@ -46,7 +49,7 @@ class SnapshotStore {
     final tmp = File('${_snapshotFile.path}.tmp');
     await tmp.writeAsString(jsonEncode(snapshot.toJson()), flush: true);
     await tmp.rename(_snapshotFile.path);
-    await appendHistory(snapshot);
+    await appendHistory(snapshot, full: true);
   }
 
   /// Course key → mark over time. The semester average is stored under
@@ -89,12 +92,17 @@ class SnapshotStore {
   }
 
   /// Saves the course list from a background check (the full snapshot is
-  /// left alone until the app refreshes) and records any mark changes.
-  Future<void> saveBackgroundHome(StudentHome home, DateTime at) async {
+  /// left alone until the app refreshes). [reports] are the courses whose
+  /// report the check fetched because their mark changed; only those get a
+  /// new history point.
+  Future<void> saveBackgroundHome(
+    StudentHome home,
+    DateTime at, {
+    Map<String, CourseReport> reports = const {},
+  }) async {
     await directory.create(recursive: true);
     await _bgHomeFile.writeAsString(jsonEncode({'fetchedAt': at.toIso8601String(), 'home': home.toJson()}));
-    // Without reports, course marks come from TeachAssist's course list.
-    await appendHistory(GradesSnapshot(fetchedAt: at, home: home, reports: const {}));
+    await appendHistory(GradesSnapshot(fetchedAt: at, home: home, reports: reports));
   }
 
   /// Drops cached marks but keeps mark history.
@@ -104,10 +112,16 @@ class SnapshotStore {
     }
   }
 
-  Future<void> appendHistory(GradesSnapshot s) async {
+  /// Records marks that changed. Only the app's own calculation from a
+  /// course's report is recorded: TeachAssist's course-list number is
+  /// rounded differently, and mixing the two made the history zig-zag. A
+  /// course with a report that isn't in [s] gets no point. [full]: a
+  /// complete refresh (every report fetched).
+  Future<void> appendHistory(GradesSnapshot s, {bool full = false}) async {
     final h = await history();
     var changed = false;
     for (final c in s.home.courses) {
+      if (c.hasReport && s.reports[c.key] == null) continue;
       final mark = courseMarkOf(c, s.reports[c.key]);
       if (mark == null) continue;
       final points = h.putIfAbsent(c.key, () => []);
@@ -126,13 +140,25 @@ class SnapshotStore {
         changed = true;
       }
     }
-    final avg = semesterAverage(s);
+    // From each course's latest recorded mark, so it's consistent even when
+    // only some reports were fetched.
+    final avg = averageFromHistory(h, s.home.courses, s.fetchedAt);
     if (avg != null) {
       final points = h.putIfAbsent(averageHistoryKey, () => []);
       if (points.isEmpty || (points.last.mark - avg).abs() >= 0.05) {
         points.add(MarkPoint(s.fetchedAt, avg));
         changed = true;
       }
+    }
+    // Once, after a full refresh (so the newest point is the app's own):
+    // smooth out the zig-zags older versions recorded.
+    if (full && !await _cleanedMarker.exists()) {
+      for (final e in h.entries.toList()) {
+        h[e.key] = removeZigZags(e.value);
+      }
+      changed = true;
+      await _historyFile.parent.create(recursive: true);
+      await _cleanedMarker.writeAsString('1');
     }
     if (!changed) return;
     await _historyFile.writeAsString(jsonEncode({

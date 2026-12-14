@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import '../assistant/assistant_controller.dart';
 import '../data/credential_store.dart';
 import '../data/demo_data.dart';
 import '../data/grades_repository.dart';
@@ -37,7 +38,8 @@ class AppController extends ChangeNotifier {
     this.versionLoader,
     this.whatsNewLoader,
     this.system = const SystemBridge(),
-  });
+    bool? testBuildApp,
+  }) : isTestBuild = testBuildApp ?? isTestBuildApp;
 
   final CredentialStore credentials;
   final SnapshotStore snapshots;
@@ -52,6 +54,12 @@ class AppController extends ChangeNotifier {
 
   /// Notification / battery permissions.
   final SystemBridge system;
+
+  /// This app was built from `dev` (overridable in tests).
+  final bool isTestBuild;
+
+  /// The AI assistant (set up after construction; null in some tests).
+  AssistantController? assistant;
 
   /// Student number of the account that was signed in before setup was
   /// (re)started. If someone else logs in, the old mark history is dropped.
@@ -100,6 +108,7 @@ class AppController extends ChangeNotifier {
     savedUsername = await credentials.username();
     passwordRemembered = await credentials.hasPassword();
     await _loadVersionAndWhatsNew();
+    unawaited(_loadTestBuildNotes());
     unawaited(checkForUpdates(force: true));
 
     if (settings.needsOnboarding) {
@@ -231,6 +240,7 @@ class AppController extends ChangeNotifier {
       await _session?.logout();
     }
     await scheduleBackground?.call(enabled: false);
+    await assistant?.onSignOut();
     await credentials.clearAll();
     await snapshots.clear();
     await _setSettings(settings.copyWith(demoMode: false));
@@ -389,24 +399,76 @@ class AppController extends ChangeNotifier {
     if (whatsNew.isEmpty) await _setSettings(settings.copyWith(lastSeenVersion: appVersion));
   }
 
+  /// Test builds all share a version number, so their notes come from
+  /// GitHub by build: every build since the last one seen (including ones
+  /// skipped). Runs after startup so it doesn't slow it down.
+  Future<void> _loadTestBuildNotes() async {
+    final build = appBuild;
+    final service = updates;
+    if (build == null) return;
+    final seen = settings.lastSeenBuild;
+    if (!isTestBuild || service == null || (seen != null && seen >= build)) {
+      if (seen != build) await _setSettings(settings.copyWith(lastSeenBuild: build));
+      return;
+    }
+    // First time (no build recorded yet): just this build's notes.
+    final releases = await service.releasesBetween(after: seen ?? build - 1, upTo: build);
+    if (releases == null) return; // offline: try again next time
+    final entries = [
+      for (final r in releases)
+        if (r.notes.isNotEmpty)
+          WhatsNewEntry(
+            version: r.version,
+            title: r.isTestBuild ? 'Test build ${r.build}' : null,
+            changes: r.notes,
+          ),
+    ];
+    if (entries.isEmpty) {
+      await _setSettings(settings.copyWith(lastSeenBuild: build));
+      return;
+    }
+    whatsNew = [...entries, ...whatsNew];
+    notifyListeners();
+  }
+
   /// The user has read the "What's new" summary.
   Future<void> dismissWhatsNew() async {
     whatsNew = const [];
-    await _setSettings(settings.copyWith(lastSeenVersion: appVersion));
+    await _setSettings(settings.copyWith(lastSeenVersion: appVersion, lastSeenBuild: appBuild));
   }
 
   /// Asks GitHub whether a newer build exists. Without [force], at most
   /// every 6 hours (used when the app comes back to the foreground).
+  /// Built from the `dev` branch (CI passes `--dart-define=TAP_TEST_BUILD=true`).
+  static const isTestBuildApp = bool.fromEnvironment('TAP_TEST_BUILD');
+
+  /// Whether this app updates to test builds.
+  bool get testBuildsOn => settings.testBuilds ?? isTestBuild;
+
+  /// Whether Settings shows the "Test builds" switch.
+  bool get showTestBuildsSwitch => isTestBuild || settings.testBuilds != null;
+
+  Future<void> setTestBuilds(bool on) async {
+    await _setSettings(settings.copyWith(testBuilds: on));
+    if (!on && (availableUpdate?.isTestBuild ?? false)) {
+      availableUpdate = null;
+      notifyListeners();
+    }
+    await checkForUpdates(force: true);
+  }
+
   Future<void> checkForUpdates({bool force = false}) async {
     final service = updates;
     final build = appBuild;
     if (service == null || build == null) return;
     final now = DateTime.now();
-    if (!force && _lastUpdateCheck != null && now.difference(_lastUpdateCheck!) < const Duration(hours: 6)) {
+    // Test builds come often, so look more often.
+    final every = testBuildsOn ? const Duration(minutes: 10) : const Duration(hours: 6);
+    if (!force && _lastUpdateCheck != null && now.difference(_lastUpdateCheck!) < every) {
       return;
     }
     _lastUpdateCheck = now;
-    final latest = await service.latest();
+    final latest = await service.latest(testBuilds: testBuildsOn);
     final newer = latest != null && latest.build > build ? latest : null;
     if (newer?.build != availableUpdate?.build) {
       availableUpdate = newer;

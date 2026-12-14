@@ -19,6 +19,8 @@ import '../data/changes.dart';
 import '../data/credential_store.dart';
 import '../data/settings_store.dart';
 import '../data/snapshot_store.dart';
+import '../ta/grade_math.dart';
+import '../ta/models.dart';
 import '../ta/parsers.dart';
 import '../ta/session.dart';
 import '../ta/ta_client.dart';
@@ -113,10 +115,50 @@ Future<List<MarkChange>> runHomeCheck({
   final home = parseStudentHome(res.body, pageUrl: res.url);
   session.studentId ??= home.studentId;
   final baseline = await store.latestHome();
-  await store.saveBackgroundHome(home, now);
   // First check ever: nothing to compare with, so nothing is "new".
-  if (baseline == null) return const [];
-  return diffHomes(baseline.$1, home);
+  final changes = baseline == null ? const <MarkChange>[] : diffHomes(baseline.$1, home);
+
+  // TeachAssist's course-list number is rounded differently from the app's
+  // own calculation. For a course whose mark changed, fetch just its report
+  // so history (and the notification) get the app's number.
+  final reports = <String, CourseReport>{};
+  for (final key in {
+    for (final c in changes)
+      if (c.kind == ChangeKind.courseMarkChanged || c.kind == ChangeKind.courseMarkAppeared) c.courseKey,
+  }) {
+    final url = home.courses.where((c) => c.key == key).firstOrNull?.reportUrl;
+    if (url == null) continue;
+    try {
+      final report = await session.getAuthenticated(Uri.parse(url));
+      reports[key] = parseCourseReport(report.body, pageUrl: report.url);
+    } catch (_) {
+      // The next time the app opens, it records the mark.
+    }
+  }
+  final before = await store.history();
+  await store.saveBackgroundHome(home, now, reports: reports);
+
+  return [
+    for (final c in changes)
+      if (c.kind == ChangeKind.courseMarkChanged && reports[c.courseKey] != null)
+        _withAppNumbers(c, before[c.courseKey]?.lastOrNull?.mark, effectiveCourseMark(reports[c.courseKey]!))
+      else
+        c,
+  ];
+}
+
+/// The change with the app's own old and new marks, when both are known and
+/// actually differ; otherwise TeachAssist's numbers as they were.
+MarkChange _withAppNumbers(MarkChange c, double? oldMark, double? newMark) {
+  if (oldMark == null || newMark == null || (newMark - oldMark).abs() < 0.05) return c;
+  return MarkChange(
+    kind: c.kind,
+    courseKey: c.courseKey,
+    courseName: c.courseName,
+    oldMark: oldMark,
+    newMark: newMark,
+    newText: c.newText,
+  );
 }
 
 class Notifications {

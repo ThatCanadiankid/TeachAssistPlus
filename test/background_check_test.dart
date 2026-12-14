@@ -3,8 +3,11 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:teach_assist_plus/background/background.dart';
 import 'package:teach_assist_plus/data/changes.dart';
+import 'package:teach_assist_plus/data/grades_repository.dart';
 import 'package:teach_assist_plus/data/snapshot_store.dart';
 import 'package:teach_assist_plus/data/stats.dart';
+import 'package:teach_assist_plus/ta/grade_math.dart';
+import 'package:teach_assist_plus/ta/parsers.dart';
 import 'package:teach_assist_plus/ta/session.dart';
 import 'package:teach_assist_plus/ta/ta_client.dart';
 
@@ -64,9 +67,58 @@ void main() {
     final again = await runHomeCheck(session: s, store: store, now: DateTime(2026, 12, 3, 17));
     expect(again, isEmpty);
 
+    // History gets the app's own calculation from the report (fetched
+    // because the mark changed), not TeachAssist's list number.
     final h = await store.history();
-    expect(h['700001']!.map((p) => p.mark), [84.1, 86.0]);
+    expect(h['700001']!.map((p) => p.mark.toStringAsFixed(2)), ['84.10']);
     expect(h[averageHistoryKey]!.last.at, DateTime(2026, 12, 3, 16, 30));
+  });
+
+  test('history only records the app\'s own calculation, never TeachAssist\'s list number', () async {
+    final store = SnapshotStore(dir);
+    final s = session();
+    // TeachAssist's course list says 85.0; the app's calculation from the
+    // report is 84.1. Nothing changes all morning.
+    server.homeHtml = home(mhf: '85.0');
+    Future<void> openApp(DateTime at) => GradesRepository(session: s, store: store, clock: () => at).refresh();
+    int reportsFetched() => server.requestedPaths.where((p) => p.contains('viewReport')).length;
+    await openApp(DateTime(2026, 12, 3, 9));
+    final afterOpen = reportsFetched();
+    await runHomeCheck(session: s, store: store, now: DateTime(2026, 12, 3, 9, 30));
+    await runHomeCheck(session: s, store: store, now: DateTime(2026, 12, 3, 10));
+    // Nothing changed, so the background checks fetched no reports.
+    expect(reportsFetched(), afterOpen);
+    await openApp(DateTime(2026, 12, 3, 10, 30));
+    await runHomeCheck(session: s, store: store, now: DateTime(2026, 12, 3, 11));
+
+    final h = await store.history();
+    expect(h['700001']!.map((p) => p.mark.toStringAsFixed(1)), ['84.1']);
+    expect(h[averageHistoryKey], hasLength(1));
+  });
+
+  test('a real change found in the background records the precise mark', () async {
+    final store = SnapshotStore(dir);
+    final s = session();
+    await GradesRepository(session: s, store: store, clock: () => DateTime(2026, 12, 3, 9)).refresh();
+    final before = (await store.history())['700001']!.single.mark;
+
+    // A new mark: TeachAssist's list and the report both change.
+    final changedReport = fixture('report_mhf4u.html').replaceFirst('17.5 / 20', '20 / 20');
+    final precise = effectiveCourseMark(parseCourseReport(changedReport))!;
+    expect((precise - before).abs(), greaterThan(0.05));
+    server
+      ..homeHtml = home(mhf: '85.0')
+      ..reportHtml['700001'] = changedReport
+      ..requestedPaths.clear();
+    final changes = await runHomeCheck(session: s, store: store, now: DateTime(2026, 12, 3, 9, 30));
+
+    // Only the changed course's report was fetched.
+    expect(server.requestedPaths.where((p) => p.contains('viewReport')), hasLength(1));
+    final h = await store.history();
+    expect(h['700001']!.map((p) => p.mark), [before, precise]);
+    // The notification uses the app's numbers too.
+    final mhf = changes.firstWhere((c) => c.kind == ChangeKind.courseMarkChanged);
+    expect(mhf.summary, 'Course mark ${before.toStringAsFixed(1)}% → ${precise.toStringAsFixed(1)}%');
   });
 
   test('compares against the newer of the full refresh and the last check', () async {

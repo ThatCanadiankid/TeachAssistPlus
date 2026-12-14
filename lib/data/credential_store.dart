@@ -18,6 +18,7 @@ class CredentialStore {
   static const _kPass = 'ta_password';
   static const _kCookies = 'ta_cookies';
   static const _kStudentId = 'ta_student_id';
+  static const _kAiKey = 'ai_api_key';
 
   Future<String?> username() => _storage.read(key: _kUser);
 
@@ -64,9 +65,15 @@ class CredentialStore {
     return (cookies, await _storage.read(key: _kStudentId));
   }
 
+  /// The AI provider API key (bring-your-own-key mode), encrypted like the
+  /// TeachAssist password.
+  Future<String?> aiKey() => _storage.read(key: _kAiKey);
+  Future<void> saveAiKey(String key) => _storage.write(key: _kAiKey, value: key.trim());
+  Future<void> deleteAiKey() => _storage.delete(key: _kAiKey);
+
   /// Signing out: forget everything.
   Future<void> clearAll() async {
-    for (final k in [_kUser, _kPass, _kCookies, _kStudentId]) {
+    for (final k in [_kUser, _kPass, _kCookies, _kStudentId, _kAiKey]) {
       await _storage.delete(key: k);
     }
   }

@@ -1,8 +1,10 @@
 name: CI
 
-# dev: analyze, test, build an APK artifact.
-# main: the same, then publish a GitHub Release. The app checks for that
-# release and prompts users to update.
+# Every push: analyze, test, build an APK artifact.
+# main: then publish a GitHub Release. The app checks for that release and
+#   prompts users to update.
+# dev: then publish a test build (a pre-release; only the newest 3 are kept).
+#   Apps built from dev, or with "Test builds" on, update to it by themselves.
 on:
   push:
     branches: [main, dev]
@@ -51,9 +53,12 @@ jobs:
           echo "TAP_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
       # The workflow run number is the build number, so every build is newer
-      # than the last and the app can tell it apart.
+      # than the last and the app can tell it apart. Builds from dev are
+      # marked as test builds, so they follow the test-build channel.
       - name: Build APK
-        run: flutter build apk --release --build-number=${{ github.run_number }}
+        run: >-
+          flutter build apk --release --build-number=${{ github.run_number }}
+          ${{ github.ref == 'refs/heads/dev' && '--dart-define=TAP_TEST_BUILD=true' || '' }}
 
       - name: Prepare APK and release notes
         id: meta
@@ -107,3 +112,57 @@ jobs:
           body_path: release-notes.md
           files: teach-assist-plus.apk
           make_latest: 'true'
+
+  test-release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Require a release signing key
+        if: needs.build.outputs.signed != 'true'
+        run: |
+          echo "::error::No release signing key is configured (TAP_KEYSTORE_* secrets), so a test build couldn't install over the app. Nothing was published."
+          exit 1
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: teach-assist-plus-apk
+
+      - name: Notes from the pushed commits
+        env:
+          COMMITS: ${{ toJSON(github.event.commits) }}
+        run: |
+          python3 - > test-notes.md <<'PY'
+          import json, os
+          commits = json.loads(os.environ.get("COMMITS") or "[]") or []
+          print("## Test build")
+          print("Unfinished changes from the `dev` branch:")
+          subjects = [(c.get("message") or "").strip().splitlines()[0] for c in commits if (c.get("message") or "").strip()]
+          for s in subjects[-10:] or ["Latest changes from dev."]:
+              print(f"- {s}")
+          print()
+          print("Apps built from dev, or with Test builds turned on in Settings, update to this by themselves.")
+          PY
+          cat test-notes.md
+
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: dev-${{ needs.build.outputs.version }}-${{ github.run_number }}
+          name: Test build ${{ github.run_number }} (${{ needs.build.outputs.version }})
+          target_commitish: ${{ github.sha }}
+          body_path: test-notes.md
+          files: teach-assist-plus.apk
+          prerelease: true
+          make_latest: 'false'
+
+      - name: Keep only the newest 3 test builds
+        run: |
+          gh release list --limit 100 --json tagName --jq '.[].tagName' \
+            | { grep '^dev-' || true; } \
+            | sort -t- -k3,3nr | tail -n +4 \
+            | while read -r tag; do gh release delete "$tag" --yes --cleanup-tag; done

@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../app/app.dart';
+import '../app/app_controller.dart';
 import '../app/theme.dart';
 import '../app/widgets.dart';
 import '../data/settings_store.dart';
+import 'assistant/assistant_settings.dart';
 import 'update_ui.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -60,6 +62,7 @@ class SettingsScreen extends StatelessWidget {
             ),
             if (s.notifyNewMarks && app.passwordRemembered && !app.isDemo) const _BackgroundTile(),
           ]),
+          if (app.assistant != null) _Section('AI assistant', [AssistantSettingsTiles(assistant: app.assistant!)]),
           _Section('Appearance', [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
@@ -93,11 +96,9 @@ class SettingsScreen extends StatelessWidget {
             ListTile(
               leading: const Icon(Icons.system_update_rounded),
               title: Text(app.availableUpdate != null
-                  ? 'Update to ${app.availableUpdate!.version}'
+                  ? 'Update to ${app.availableUpdate!.label}'
                   : 'Check for updates'),
-              subtitle: Text(app.appVersion == null
-                  ? 'Version unknown'
-                  : 'You have version ${app.appVersion} (build ${app.appBuild})'),
+              subtitle: _VersionText(app: app),
               onTap: () async {
                 final pending = app.availableUpdate;
                 if (pending != null) return openUpdate(context, pending);
@@ -116,13 +117,29 @@ class SettingsScreen extends StatelessWidget {
                 }
               },
             ),
+            if (app.showTestBuildsSwitch)
+              SwitchListTile(
+                secondary: const Icon(Icons.science_outlined),
+                title: const Text('Test builds'),
+                subtitle: Text(
+                  app.testBuildsOn
+                      ? 'You get new versions from the dev branch as soon as they\'re built. They may be unfinished.'
+                      : 'Off: you get normal releases. If you\'re on a test build now, the next normal release '
+                          'installs over it.',
+                  style: TextStyle(color: colors.muted, fontSize: 12.5),
+                ),
+                value: app.testBuildsOn,
+                onChanged: app.setTestBuilds,
+              ),
             ListTile(
               leading: const Icon(Icons.info_outline_rounded),
               title: const Text('Teach Assist Plus'),
               subtitle: Text(
                 'Unofficial and open source (MIT). Not affiliated with YRDSB or the TeachAssist '
                 'Foundation. Your login and marks only travel between this phone and TeachAssist. '
-                'The app also asks GitHub whether a new version exists; nothing about you is sent.',
+                'The app also asks GitHub whether a new version exists; nothing about you is sent. The optional '
+                'AI assistant either runs on this phone (downloaded once from Hugging Face) or, with your own '
+                'API key, sends your questions to the AI company you chose.',
                 style: TextStyle(color: colors.muted, fontSize: 12.5, height: 1.4),
               ),
             ),
@@ -270,6 +287,41 @@ class _BackgroundTileState extends State<_BackgroundTile> with WidgetsBindingObs
               ? 'Allowed to run on time'
               : 'Android may delay checks until you open the app. Tap to allow.'),
       onTap: ok == false ? () => AppScope.read(context).system.requestBackgroundUnrestricted() : null,
+    );
+  }
+}
+
+/// "You have version 1.5.0 (build 42)". Tapping it 7 times shows the
+/// "Test builds" switch (it's always there on test builds).
+class _VersionText extends StatefulWidget {
+  const _VersionText({required this.app});
+  final AppController app;
+
+  @override
+  State<_VersionText> createState() => _VersionTextState();
+}
+
+class _VersionTextState extends State<_VersionText> {
+  int _taps = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = widget.app;
+    final text = app.appVersion == null
+        ? 'Version unknown'
+        : 'You have version ${app.appVersion} (${app.isTestBuild ? 'test build' : 'build'} ${app.appBuild})';
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: app.showTestBuildsSwitch
+          ? null
+          : () {
+              if (++_taps < 7) return;
+              app.updateSettings(app.settings.copyWith(testBuilds: false));
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('"Test builds" is now in Settings → About.')),
+              );
+            },
+      child: Text(text),
     );
   }
 }

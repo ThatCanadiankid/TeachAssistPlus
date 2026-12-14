@@ -61,3 +61,49 @@ List<MarkPoint> backfillAverage(Map<String, List<MarkPoint>> history, List<Cours
   }
   return out;
 }
+
+/// The semester average from the latest recorded mark of each course running
+/// at [at]. History only holds the app's own calculations, so this stays
+/// consistent when a background check has fetched just one course's report.
+double? averageFromHistory(Map<String, List<MarkPoint>> history, List<Course> courses, DateTime at) {
+  final marks = [
+    for (final c in courses)
+      if (!c.isPlaceholder && isCurrentCourse(c, at))
+        if (history[c.key] case final points? when points.isNotEmpty) points.last.mark,
+  ];
+  if (marks.isEmpty) return null;
+  return marks.reduce((a, b) => a + b) / marks.length;
+}
+
+/// Removes the back-and-forth that older versions recorded: background
+/// checks saved TeachAssist's own course-list number, app opens saved the
+/// app's calculation, and the two can differ by up to about a point, so the
+/// line bounced between them every half hour.
+///
+/// A point goes when it pokes out from both neighbours (higher or lower
+/// than both) by at most about a point, and the neighbours are less than a
+/// day apart. Real changes that last are kept.
+List<MarkPoint> removeZigZags(List<MarkPoint> points) {
+  final p = [...points];
+  var removed = true;
+  while (removed) {
+    removed = false;
+    for (var i = 1; i < p.length - 1; i++) {
+      final a = p[i - 1].mark, b = p[i].mark, c = p[i + 1].mark;
+      final pokesOut = (b > a && b > c) || (b < a && b < c);
+      if (pokesOut &&
+          (b - a).abs() <= 1.05 &&
+          (b - c).abs() <= 1.05 &&
+          p[i + 1].at.difference(p[i - 1].at) <= const Duration(hours: 24)) {
+        p.removeAt(i);
+        removed = true;
+        break;
+      }
+    }
+  }
+  final out = <MarkPoint>[];
+  for (final x in p) {
+    if (out.isEmpty || (out.last.mark - x.mark).abs() >= 0.05) out.add(x);
+  }
+  return out;
+}

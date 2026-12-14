@@ -25,6 +25,9 @@ class FakeTaServer {
   /// Replaces the Student Reports page (e.g. with a changed mark).
   String? homeHtml;
 
+  /// Replaces a course report, by subject id.
+  final Map<String, String> reportHtml = {};
+
   void expireSession() => validToken = null;
 
   late final MockClient client = MockClient(_handle);
@@ -69,6 +72,7 @@ class FakeTaServer {
     if (path == '/live/students/viewReport.php') {
       if (!loggedIn) return _html(fixture('login_page.html'));
       final id = req.url.queryParameters['subject_id'];
+      if (reportHtml[id] case final html?) return _html(html);
       if (id == '700001') return _html(fixture('report_mhf4u.html'));
       return _html(fixture('report_synthetic_feedback.html'));
     }

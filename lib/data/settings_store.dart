@@ -19,6 +19,14 @@ class AppSettings {
     this.onboardingVersion = 0,
     this.averageGoal,
     this.courseGoals = const {},
+    this.aiMode = 'off',
+    this.aiProvider,
+    this.aiModel,
+    this.aiBaseUrl,
+    this.localTier,
+    this.aiThinkHarder = true,
+    this.testBuilds,
+    this.lastSeenBuild,
   });
 
   static const defaultServerUrl = 'https://ta.yrdsb.ca';
@@ -60,6 +68,32 @@ class AppSettings {
   /// Course key → target mark in percent.
   final Map<String, double> courseGoals;
 
+  /// AI assistant: `off`, `local` (on-device model) or `cloud` (own API key).
+  final String aiMode;
+
+  /// For `cloud`: provider id (see `assistant/providers.dart`), model id, and
+  /// the API address for a custom provider. The key itself is in secure storage.
+  final String? aiProvider;
+  final String? aiModel;
+  final String? aiBaseUrl;
+
+  /// For `local`: `standard` or `lite`.
+  final String? localTier;
+
+  bool get aiEnabled => aiMode != 'off';
+
+  /// Let the AI think before answering (more careful, slower).
+  final bool aiThinkHarder;
+
+  /// Update to test builds from the `dev` branch. Null: the default for this
+  /// app (on for test builds, off otherwise). Non-null also means the switch
+  /// is shown in Settings.
+  final bool? testBuilds;
+
+  /// The last build whose notes were shown (test builds all share one
+  /// version number, so "What's new" for them goes by build).
+  final int? lastSeenBuild;
+
   bool get needsOnboarding => onboardingVersion < currentOnboardingVersion;
 
   /// Pass `null` for [averageGoal] to clear it; leave it out to keep it.
@@ -75,6 +109,14 @@ class AppSettings {
     int? onboardingVersion,
     Object? averageGoal = _keep,
     Map<String, double>? courseGoals,
+    String? aiMode,
+    String? aiProvider,
+    String? aiModel,
+    String? aiBaseUrl,
+    String? localTier,
+    bool? aiThinkHarder,
+    bool? testBuilds,
+    int? lastSeenBuild,
   }) =>
       AppSettings(
         serverUrl: serverUrl ?? this.serverUrl,
@@ -88,6 +130,14 @@ class AppSettings {
         onboardingVersion: onboardingVersion ?? this.onboardingVersion,
         averageGoal: identical(averageGoal, _keep) ? this.averageGoal : (averageGoal as num?)?.toDouble(),
         courseGoals: courseGoals ?? this.courseGoals,
+        aiMode: aiMode ?? this.aiMode,
+        aiProvider: aiProvider ?? this.aiProvider,
+        aiModel: aiModel ?? this.aiModel,
+        aiBaseUrl: aiBaseUrl ?? this.aiBaseUrl,
+        localTier: localTier ?? this.localTier,
+        aiThinkHarder: aiThinkHarder ?? this.aiThinkHarder,
+        testBuilds: testBuilds ?? this.testBuilds,
+        lastSeenBuild: lastSeenBuild ?? this.lastSeenBuild,
       );
 
   Map<String, Object?> toJson() => {
@@ -102,6 +152,14 @@ class AppSettings {
         'onboardingVersion': onboardingVersion,
         'averageGoal': averageGoal,
         'courseGoals': courseGoals,
+        'aiMode': aiMode,
+        'aiProvider': aiProvider,
+        'aiModel': aiModel,
+        'aiBaseUrl': aiBaseUrl,
+        'localTier': localTier,
+        'aiThinkHarder': aiThinkHarder,
+        'testBuilds': testBuilds,
+        'lastSeenBuild': lastSeenBuild,
       };
 
   factory AppSettings.fromJson(Map<String, Object?> j) => AppSettings(
@@ -121,6 +179,14 @@ class AppSettings {
           for (final e in ((j['courseGoals'] as Map?) ?? const {}).entries)
             e.key as String: (e.value as num).toDouble(),
         },
+        aiMode: j['aiMode'] as String? ?? 'off',
+        aiProvider: j['aiProvider'] as String?,
+        aiModel: j['aiModel'] as String?,
+        aiBaseUrl: j['aiBaseUrl'] as String?,
+        localTier: j['localTier'] as String?,
+        aiThinkHarder: j['aiThinkHarder'] as bool? ?? true,
+        testBuilds: j['testBuilds'] as bool?,
+        lastSeenBuild: (j['lastSeenBuild'] as num?)?.toInt(),
       );
 
   /// Validates and normalises a user-entered server URL.

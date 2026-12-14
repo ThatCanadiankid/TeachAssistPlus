@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:teach_assist_plus/data/changes.dart';
 import 'package:teach_assist_plus/data/demo_data.dart';
 import 'package:teach_assist_plus/data/snapshot_store.dart';
 import 'package:teach_assist_plus/data/stats.dart';
@@ -97,5 +98,55 @@ void main() {
     for (final key in s.reports.keys) {
       expect(h[key], isNotNull, reason: key);
     }
+  });
+
+  group('cleaning up the old zig-zag', () {
+    MarkPoint at(int day, int hour, int minute, double mark) => MarkPoint(DateTime(2026, 12, day, hour, minute), mark);
+
+    test('the back-and-forth from one day goes; the real change stays', () {
+      // Like the chart in the bug report: the app's 86.0 and TeachAssist's 85.0
+      // alternating, after a real rise from 85.5.
+      final cleaned = removeZigZags([
+        at(13, 11, 7, 85.5),
+        at(13, 11, 26, 85.0),
+        at(13, 15, 29, 86.0),
+        at(13, 15, 59, 85.0),
+        at(13, 19, 23, 86.0),
+      ]);
+      expect(cleaned.map((p) => p.mark), [85.5, 86.0]);
+    });
+
+    test('real changes days apart, or bigger than a point, are kept', () {
+      final real = [at(1, 9, 0, 84.0), at(5, 9, 0, 86.0), at(9, 9, 0, 85.2), at(9, 10, 0, 88.0), at(9, 11, 0, 85.0)];
+      expect(removeZigZags(real).map((p) => p.mark), [84.0, 86.0, 85.2, 88.0, 85.0]);
+    });
+
+    test('runs once, after the next full refresh', () async {
+      final dir = Directory.systemTemp.createTempSync('tap_zig');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final snap = demoSnapshot(DateTime(2026, 12, 13, 19, 23));
+      final course = snap.home.courses.first;
+      final ours = courseMarkOf(course, snap.reports[course.key])!;
+      final ta = ((ours + 0.6) * 10).round() / 10; // TeachAssist's number, a little off
+      // What older versions recorded: ours and TeachAssist's alternating.
+      File('${dir.path}/history.json').writeAsStringSync(jsonEncode({
+        course.key: [
+          for (final (i, m) in [ours - 2, ours, ta, ours, ta].indexed)
+            MarkPoint(DateTime(2026, 12, i == 0 ? 1 : 13, 9 + i), m).toJson(),
+        ],
+      }));
+      final store = SnapshotStore(dir);
+      await store.save(snap);
+      final points = (await store.history())[course.key]!;
+      expect(points.map((p) => p.mark), [ours - 2, ours]); // the real rise stays
+
+      // Later zig-zags aren't touched again (there shouldn't be any now).
+      await store.appendHistory(GradesSnapshot(
+        fetchedAt: DateTime(2026, 12, 14),
+        home: snap.home,
+        reports: {course.key: snap.reports[course.key]!},
+      ), full: true);
+      expect(File('${dir.path}/history_cleaned_v1').existsSync(), isTrue);
+    });
   });
 }

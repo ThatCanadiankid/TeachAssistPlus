@@ -46,6 +46,19 @@ void main() {
       expect(parseRelease({...releaseJson(), 'prerelease': true}), isNull);
     });
 
+    test('test builds are only read when asked for', () {
+      final dev = {...releaseJson(tag: 'dev-1.5.0-63', body: '- Assistant: fix follow-ups'), 'prerelease': true};
+      expect(parseRelease(dev), isNull);
+      final r = parseRelease(dev, allowTestBuilds: true)!;
+      expect(r.isTestBuild, isTrue);
+      expect(r.version, '1.5.0');
+      expect(r.build, 63);
+      expect(r.label, 'test build 63');
+      expect(r.notes, ['Assistant: fix follow-ups']);
+      // A normal release still parses on the test channel.
+      expect(parseRelease(releaseJson(), allowTestBuilds: true)!.isTestBuild, isFalse);
+    });
+
     test('bundled whats_new.json is valid and covers the pubspec version', () {
       final entries = parseWhatsNew(File('assets/whats_new.json').readAsStringSync());
       final pubspecVersion = RegExp(r'^version:\s*([\d.]+)', multiLine: true)
@@ -127,6 +140,120 @@ void main() {
       await app.postponeUpdate();
       expect(app.shouldPromptUpdate, isFalse);
       expect(app.availableUpdate, isNotNull); // banner stays
+    });
+
+    test('test channel: newest build of any kind; off: only normal releases', () async {
+      final releases = [
+        {...releaseJson(tag: 'dev-1.5.0-63'), 'prerelease': true},
+        releaseJson(tag: 'v1.4.1-60'),
+        {...releaseJson(tag: 'dev-1.5.0-61'), 'prerelease': true},
+      ];
+      final asked = <String>[];
+      final app = AppController(
+        credentials: CredentialStore(),
+        snapshots: SnapshotStore(dir),
+        settingsStore: SettingsStore(dir),
+        versionLoader: () async => ('1.5.0', 58),
+        whatsNewLoader: () async => whatsNew,
+        updates: UpdateService(
+          client: MockClient((req) async {
+            asked.add(req.url.path);
+            return req.url.path.endsWith('/releases/latest')
+                ? http.Response(jsonEncode(releases[1]), 200)
+                : http.Response(jsonEncode(releases), 200);
+          }),
+        ),
+      );
+      await app.init();
+      expect(app.testBuildsOn, isFalse); // not a dev build
+      expect(app.showTestBuildsSwitch, isFalse);
+      await app.checkForUpdates(force: true);
+      expect(app.availableUpdate?.build, 60);
+      expect(asked.last, endsWith('/releases/latest'));
+
+      await app.setTestBuilds(true);
+      expect(app.showTestBuildsSwitch, isTrue);
+      expect(app.availableUpdate?.build, 63);
+      expect(app.availableUpdate?.isTestBuild, isTrue);
+      expect(asked.last, endsWith('/releases'));
+
+      await app.setTestBuilds(false);
+      expect(app.availableUpdate?.build, 60);
+      expect(app.showTestBuildsSwitch, isTrue); // stays visible once found
+    });
+
+    group('test-build notes', () {
+      Map<String, Object?> dev(int build, String note) =>
+          {...releaseJson(tag: 'dev-1.5.0-$build', body: '- $note'), 'prerelease': true};
+      final releases = [
+        dev(37, 'Basic mode'),
+        dev(36, 'History fix'),
+        releaseJson(tag: 'v1.4.1-27', body: '- Bug fixes.'),
+        dev(35, 'Lite fixes'),
+      ];
+
+      AppController testApp({required int build, bool online = true, bool testBuild = true}) => AppController(
+            credentials: CredentialStore(),
+            snapshots: SnapshotStore(dir),
+            settingsStore: SettingsStore(dir),
+            versionLoader: () async => ('1.5.0', build),
+            whatsNewLoader: () async => '[{"version":"1.5.0","changes":["AI assistant"]}]',
+            testBuildApp: testBuild,
+            updates: UpdateService(
+              client: MockClient((req) async => !online
+                  ? http.Response('', 503)
+                  : req.url.path.endsWith('/latest')
+                      ? http.Response(jsonEncode(releases[2]), 200)
+                      : http.Response(jsonEncode(releases), 200)),
+            ),
+          );
+
+      test('every build since the last one seen, newest first', () async {
+        await SettingsStore(dir).save(const AppSettings(lastSeenVersion: '1.5.0', lastSeenBuild: 34));
+        final app = testApp(build: 37);
+        await app.init();
+        await pumpEventQueue();
+        expect(app.whatsNew.map((e) => e.heading), ['Test build 37', 'Test build 36', 'Test build 35']);
+        expect(app.whatsNew.first.name, 'Test build 37');
+        expect(app.whatsNew.map((e) => e.changes.single), ['Basic mode', 'History fix', 'Lite fixes']);
+
+        await app.dismissWhatsNew();
+        final again = testApp(build: 37);
+        await again.init();
+        await pumpEventQueue();
+        expect(again.whatsNew, isEmpty);
+      });
+
+      test('the first time, just this build\'s notes', () async {
+        await SettingsStore(dir).save(const AppSettings(lastSeenVersion: '1.5.0'));
+        final app = testApp(build: 36);
+        await app.init();
+        await pumpEventQueue();
+        expect(app.whatsNew.map((e) => e.heading), ['Test build 36']);
+      });
+
+      test('offline: shown next time instead', () async {
+        await SettingsStore(dir).save(const AppSettings(lastSeenVersion: '1.5.0', lastSeenBuild: 36));
+        final offline = testApp(build: 37, online: false);
+        await offline.init();
+        await pumpEventQueue();
+        expect(offline.whatsNew, isEmpty);
+        expect((await SettingsStore(dir).load()).lastSeenBuild, 36);
+
+        final online = testApp(build: 37);
+        await online.init();
+        await pumpEventQueue();
+        expect(online.whatsNew.map((e) => e.heading), ['Test build 37']);
+      });
+
+      test('normal builds don\'t look for test-build notes', () async {
+        await SettingsStore(dir).save(const AppSettings(lastSeenVersion: '1.5.0', lastSeenBuild: 30));
+        final app = testApp(build: 40, testBuild: false);
+        await app.init();
+        await pumpEventQueue();
+        expect(app.whatsNew, isEmpty);
+        expect((await SettingsStore(dir).load()).lastSeenBuild, 40);
+      });
     });
 
     test('same or older build → nothing offered', () async {

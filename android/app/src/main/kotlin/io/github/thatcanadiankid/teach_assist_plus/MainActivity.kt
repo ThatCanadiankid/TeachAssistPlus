@@ -59,6 +59,22 @@ class MainActivity : FlutterActivity() {
                         val pm = getSystemService(POWER_SERVICE) as PowerManager
                         result.success(pm.isIgnoringBatteryOptimizations(packageName))
                     }
+                    "deviceInfo" -> {
+                        // For the on-device AI check: memory, free space, Android version, CPU.
+                        val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
+                        val mem = android.app.ActivityManager.MemoryInfo()
+                        am.getMemoryInfo(mem)
+                        val stat = android.os.StatFs(filesDir.absolutePath)
+                        result.success(
+                            mapOf(
+                                "totalRam" to mem.totalMem,
+                                "freeStorage" to stat.availableBytes,
+                                "sdk" to Build.VERSION.SDK_INT,
+                                "abis" to Build.SUPPORTED_ABIS.toList(),
+                                "model" to "${Build.MANUFACTURER} ${Build.MODEL}",
+                            )
+                        )
+                    }
                     "requestIgnoreBatteryOptimizations" -> {
                         // Android's own "Let app always run in background?" dialog.
                         try {

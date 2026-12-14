@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter/services.dart';
 
+import '../assistant/device_check.dart';
 import '../background/background.dart';
 
 class SystemBridge {
@@ -43,6 +44,17 @@ class SystemBridge {
       await _channel.invokeMethod('requestIgnoreBatteryOptimizations');
     } catch (_) {
       // Not available: nothing to do.
+    }
+  }
+
+  /// RAM, free storage, Android version and CPU, for the on-device AI check.
+  /// Null when unavailable (not Android, or the call failed).
+  Future<DeviceInfo?> deviceInfo() async {
+    try {
+      final m = await _channel.invokeMethod<Map<Object?, Object?>>('deviceInfo');
+      return m == null ? null : DeviceInfo.fromMap(m);
+    } catch (_) {
+      return null;
     }
   }
 }

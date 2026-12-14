@@ -150,6 +150,9 @@ String _pct(double? v) => v == null ? 'n/a' : '${v.toStringAsFixed(1)}%';
 double _round1(double v) => (v * 10).round() / 10;
 String _p1(num v) => '${v.toStringAsFixed(1)}%';
 
+/// "My ungraded assignment" and the like: one that's listed but not marked.
+final ungradedWords = RegExp(r'\b(ungraded|unmarked|not (yet )?(been )?(marked|graded)|pending|missing)\b');
+
 String _num(num v) => v % 1 == 0 ? '${v.toInt()}' : v.toStringAsFixed(1);
 
 /// A score or target as the student would say it: "100%", "87.5%".
@@ -295,11 +298,14 @@ class Toolbox {
         }(),
       CourseAmbiguous(:final candidates) => ToolOutcome({
           'error': 'ambiguous_course',
+          'answer': 'Which course do you mean: ${candidates.map((c) => c.displayName).join(' or ')}?',
           'instruction': 'Ask the student which of these courses they mean.',
           'candidates': [for (final c in candidates) '${c.code} ${c.displayName}'],
         }, 'Found more than one course matching "$query"'),
       CourseNotFound() => ToolOutcome({
           'error': 'course_not_found',
+          'answer': 'I couldn\'t find that course. Your courses are '
+              '${[for (final c in s.home.courses) if (!c.isPlaceholder) c.displayName].join(', ')}.',
           'instruction': 'Tell the student you could not find that course and list their courses.',
           'courses': [for (final c in s.home.courses) if (!c.isPlaceholder) '${c.code} ${c.displayName}'],
         }, 'Couldn\'t find "$query"'),
@@ -311,12 +317,15 @@ class Toolbox {
     if (report == null) {
       return {
         'error': 'marks_hidden',
+        'answer': 'Your teacher hasn\'t made marks visible in ${course.displayName} yet, so I can\'t work that out.',
         'instruction': 'The teacher has not made marks visible for this course, so nothing can be calculated. Say so.',
       };
     }
     if (report.isOverallExpectations) {
       return {
         'error': 'no_category_weights',
+        'answer': '${course.displayName} is marked by overall expectations without category weights, so I can\'t '
+            'work out what-ifs for it.',
         'instruction': 'This course is marked by overall expectations without category weights, so what-ifs '
             'can\'t be calculated reliably. Say so; you can describe the expectation marks instead.',
         'expectations': [
@@ -327,6 +336,7 @@ class Toolbox {
     if (report.categories.every((c) => (c.weight ?? 0) <= 0)) {
       return {
         'error': 'no_category_weights',
+        'answer': 'TeachAssist doesn\'t show category weights for ${course.displayName}, so any answer would be a guess.',
         'instruction': 'TeachAssist does not show category weights for this course, so the result would be a guess. Say so.',
       };
     }
@@ -338,8 +348,20 @@ class Toolbox {
     if (na != null && report == null) return ToolOutcome({'course': course.code, ...na}, '');
     final r = report!;
     final assessments = r.assessments.reversed.take(15).toList().reversed;
+    final catText = [
+      for (final c in r.categories)
+        if (categoryAverage(r.assessments, c.key) case final avg?) '${c.name} ${_p1(_round1(avg))}',
+    ].join(', ');
+    final waiting = [for (final a in r.assessments) if (a.isPending) a.name];
+    final goal = settings().courseGoals[course.key];
+    final m = courseMarkOf(course, r);
+    final answer = 'Your ${course.displayName} mark is ${_markText(course, r)}'
+        '${goal != null && m != null ? ' (goal ${_p0(goal)}: ${m >= goal ? 'reached' : '${(goal - m).toStringAsFixed(1)} to go'})' : ''}.'
+        '${catText.isEmpty ? '' : ' By category: $catText.'}'
+        '${waiting.isEmpty ? '' : ' Not marked yet: ${waiting.join(', ')}.'}';
     return ToolOutcome({
       'course': '${course.code} ${course.displayName}',
+      'answer': answer,
       'mark': _markText(course, r),
       if (looksLikeLevel(course.currentMarkText ?? r.reportedMarkText))
         'note': 'The teacher shows levels; percentages are calculated from the marks and are approximate.',
@@ -516,15 +538,29 @@ class Toolbox {
     final lower = named.toLowerCase();
     final exact = [for (final a in r.assessments) if (a.name.toLowerCase() == lower) a];
     final contains = [for (final a in r.assessments) if (a.name.toLowerCase().contains(lower)) a];
+    // "my ungraded assignment": the one that isn't marked yet, if there's
+    // just one (of that kind, when a kind is named).
+    final notMarked = [for (final a in r.assessments) if (a.isPending) a];
+    Assessment? unmarked;
+    if (ungradedWords.hasMatch(lower)) {
+      final kind = parseKind(RegExp(r'\b(test|quiz|lab|assignment|project|essay)\b').firstMatch(lower)?.group(1));
+      // "Assignment" is what students call most things, so it doesn't narrow.
+      final narrow = kind != null && kind != AssessmentKind.assignment;
+      final ofKind = [for (final a in notMarked) if (!narrow || kindOf(a.name) == kind) a];
+      unmarked = ofKind.length == 1 ? ofKind.single : null;
+    }
     final target = exact.length == 1
         ? exact.single
         : contains.length == 1
             ? contains.single
-            : findAssessment(s, named, courses: [course])?.assessment;
+            : unmarked ?? findAssessment(s, named, courses: [course])?.assessment;
     if (target == null) {
       return ToolOutcome({
         ...base,
         'error': 'assessment_not_found',
+        'answer': notMarked.isEmpty
+            ? 'Which assessment in ${course.displayName} do you mean? Nothing there is waiting for a mark right now.'
+            : 'Which one do you mean? Not marked yet in ${course.displayName}: ${notMarked.map((a) => a.name).join(', ')}.',
         'instruction': 'Couldn\'t tell which assessment "$named" is. Ask the student which one they mean.',
         'not_marked_yet': [for (final a in r.assessments) if (a.isPending) a.name],
         'all_assessments': [for (final a in r.assessments) a.name],
@@ -742,7 +778,10 @@ class Toolbox {
     final r = report!;
     final target = numArg(args['target']);
     if (target == null) {
-      return const ToolOutcome({'error': 'Ask the student what final mark they are aiming for.'}, '');
+      return const ToolOutcome({
+        'error': 'Ask the student what final mark they are aiming for.',
+        'answer': 'What mark do you want to finish the course with?',
+      }, '');
     }
     final cats = categoryOutlook(r);
     var finals = defaultFinalKeys(cats);
@@ -751,6 +790,9 @@ class Toolbox {
       return ToolOutcome({
         'course': course.code,
         'error': 'no_unmarked_final',
+        'answer': marked.isEmpty
+            ? '${course.displayName} has no final exam or culminating category in TeachAssist.'
+            : 'The final in ${course.displayName} (${marked.join(', ')}) already has marks, so your mark is mostly decided.',
         'instruction': marked.isEmpty
             ? 'This course has no final/culminating category in TeachAssist. Say so.'
             : 'The final (${marked.join(', ')}) already has marks, so the result is mostly decided. Say so.',

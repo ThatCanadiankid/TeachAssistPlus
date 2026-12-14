@@ -467,6 +467,37 @@ void main() {
     });
   }
 
+  testWidgets('ai chat basic mode', (t) async {
+    phone(t);
+    final c = await aiApp(t, mode: 'basic');
+    final at = DateTime(2026, 12, 1, 12);
+    c.assistant!.entries = [
+      ChatEntry(fromUser: true, text: 'What would my math grade be if I got a 95% on my next test?', at: at),
+      ChatEntry(
+        fromUser: false,
+        at: at,
+        steps: const ['Worked out what-ifs for Advanced Functions'],
+        text: 'If you get 95% on your next test in Advanced Functions, your mark would go from 86.7% to 88.4% (up 1.7), '
+            'and your semester average from 85.9% to 86.3%. This assumes it\'s weighted like your past tests, so it '
+            'counts for about 16.8% of your mark.',
+      ),
+      ChatEntry(fromUser: true, text: 'Sonion', at: at),
+      ChatEntry(
+        fromUser: false,
+        at: at,
+        text: 'In Basic mode the app answers these itself, from your marks:\n'
+            '- What-ifs: "What if I get 85% on my next Advanced Functions test?"\n'
+            '- Something not marked yet: "What if Bonus Identity gets 9/10?"\n'
+            '- Finals: "What do I need on the Physics exam to get 85?"\n'
+            '- Goals and your average: "How close am I to my goal?"\n'
+            '- Weights: "What do the weights mean in Advanced Functions?"\n'
+            'For other questions, turn on the on-device AI or use an API key in Settings → AI assistant.',
+      ),
+    ];
+    await pushOn(t, c, const AssistantChatScreen());
+    await _shot(t, 'ai_17_chat_basic');
+  });
+
   testWidgets('ai chat thinking', (t) async {
     phone(t);
     final c = await aiApp(t, mode: 'cloud');

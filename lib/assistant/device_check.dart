@@ -27,7 +27,10 @@ class DeviceInfo {
 }
 
 /// The two downloads on offer.
-enum LocalTier { standard, lite }
+/// The on-device model on offer. (A smaller "Lite" model was tried and
+/// dropped: too weak to be useful. Phones that can't run Standard get Basic
+/// mode, where the app answers without an AI.)
+enum LocalTier { standard }
 
 class LocalTierInfo {
   const LocalTierInfo({
@@ -61,15 +64,6 @@ const tierInfo = {
     minRamBytes: 5000000000, // "6 GB" phones
     recommendedRamBytes: 6800000000, // "8 GB" phones
     description: 'Smarter answers. Best on phones from the last few years.',
-  ),
-  LocalTier.lite: LocalTierInfo(
-    tier: LocalTier.lite,
-    name: 'Lite',
-    modelName: 'Qwen3 0.6B',
-    sizeBytes: 344671744,
-    minRamBytes: 2600000000, // "3 GB" phones
-    recommendedRamBytes: 3400000000, // "4 GB" phones
-    description: 'Smaller and quicker to download. Simpler answers.',
   ),
 };
 
@@ -149,15 +143,5 @@ DeviceVerdict evaluateDevice(DeviceInfo d, LocalTier tier) {
   return DeviceVerdict(tier, verdict, checks);
 }
 
-/// The best tier for this phone: Standard when it runs well, otherwise Lite
-/// when that does, otherwise whichever works at all (or Standard's failing
-/// verdict, to explain why).
-DeviceVerdict recommendTier(DeviceInfo d) {
-  final standard = evaluateDevice(d, LocalTier.standard);
-  if (standard.verdict == Verdict.recommended) return standard;
-  final lite = evaluateDevice(d, LocalTier.lite);
-  if (lite.verdict == Verdict.recommended) return lite;
-  if (standard.verdict == Verdict.mayBeSlow) return standard;
-  if (lite.verdict == Verdict.mayBeSlow) return lite;
-  return lite;
-}
+/// Whether this phone can run the on-device AI (Standard), and how well.
+DeviceVerdict checkDevice(DeviceInfo d) => evaluateDevice(d, LocalTier.standard);

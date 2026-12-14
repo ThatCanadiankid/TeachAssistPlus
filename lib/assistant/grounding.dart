@@ -16,8 +16,11 @@ library;
 
 import 'dart:convert';
 
+import '../data/changes.dart' show courseMarkOf;
+import '../data/stats.dart';
 import '../ta/models.dart';
 import 'insights.dart';
+import 'toolbox.dart' show ungradedWords;
 
 class PlannedCall {
   const PlannedCall(this.tool, this.args, {this.followUp = false});
@@ -126,6 +129,19 @@ List<PlannedCall> planCalls(
     ];
   }
 
+  // "If my ungraded English assignment gets 9/10": the course's assessment
+  // that isn't marked yet (the tool picks it, or asks which).
+  if (!wantsFinal && courseCode != null && ungradedWords.hasMatch(q) && (numbers.isNotEmpty || _ifAnywhere.hasMatch(q))) {
+    final scores = <double>{if (_perfectWords.hasMatch(q)) 100, ...numbers}.toList();
+    return [
+      PlannedCall('what_if', {
+        'course': courseCode,
+        'assessment': '${ungradedWords.firstMatch(q)!.group(0)} ${kindWord ?? ''}'.trim(),
+        'scores': scores.isEmpty ? [100, 90, 80, 70] : scores,
+      }),
+    ];
+  }
+
   if (wantsFinal && courseCode != null) {
     final goal = courses.length == 1 ? courseGoals[courses.single.key] : null;
     final targets = numbers.isNotEmpty ? [numbers.first] : goal != null ? [goal] : const [80.0, 90.0];
@@ -170,7 +186,41 @@ List<PlannedCall> planCalls(
   if (!wantsFinal && !wantsWhatIf && _overviewWords.hasMatch(q)) {
     return const [PlannedCall('get_overview', {})];
   }
+
+  // "What's my math mark?" / "How am I doing in physics?"
+  if (courseCode != null && courses.length == 1 && _markWords.hasMatch(q)) {
+    return [PlannedCall('get_course', {'course': courseCode})];
+  }
   return const [];
+}
+
+final _markWords = RegExp(r'\b(mark|marks|grade|grades|doing|standing|percent|score|level|status)\b');
+
+/// What Basic mode (no AI) can answer, with examples from the student's own
+/// courses.
+String basicHelp(GradesSnapshot? s, DateTime now) {
+  final courses = [
+    for (final c in s?.home.courses ?? const <Course>[])
+      if (!c.isPlaceholder && isCurrentCourse(c, now) && courseMarkOf(c, s!.reports[c.key]) != null) c,
+  ];
+  String name(int i, String fallback) => courses.length > i ? courses[i].displayName : fallback;
+  String? pending;
+  for (final c in courses) {
+    final p = s!.reports[c.key]?.assessments.where((a) => a.isPending).firstOrNull;
+    if (p != null) {
+      pending = p.name;
+      break;
+    }
+  }
+  return [
+    'In Basic mode the app answers these itself, from your marks:',
+    '- What-ifs: "What if I get 85% on my next ${name(0, 'math')} test?"',
+    if (pending != null) '- Something not marked yet: "What if $pending gets 9/10?"',
+    '- Finals: "What do I need on the ${name(courses.length > 1 ? 1 : 0, 'English')} exam to get 85?"',
+    '- Goals and your average: "How close am I to my goal?"',
+    '- Weights: "What do the weights mean in ${name(0, 'math')}?"',
+    'For other questions, turn on the on-device AI or use an API key in Settings → AI assistant.',
+  ].join('\n');
 }
 
 /// What goes under the student's question when the app looked things up

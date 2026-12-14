@@ -63,14 +63,15 @@ Ask things like:
 - **It remembers what you tell it**, like "my chem tests are usually worth 25%" or "keep answers short". You can see and delete these notes, and it never stores your marks; it reads them fresh each time.
 - **It only reads what the app already has.** The assistant never connects to TeachAssist itself.
 
-There are two ways to run it. Setup walks you through the choice, checks your phone first, and shows the download size before anything downloads.
+There are three ways to run it. Setup walks you through the choice, checks your phone first, and shows the download size before anything downloads.
 
-| | On your phone | With your own API key |
-| --- | --- | --- |
-| **Cost** | Free | Paid per use to the AI company (some have free tiers) |
-| **Privacy** | Nothing you ask leaves the phone | Your questions, and the marks needed to answer them, go to the company you pick |
-| **Works offline** | Yes | No |
-| **What you need** | Android 11+ and a 64-bit phone. *Lite* (Qwen3 0.6B, 345 MB) runs on phones with about 4 GB of RAM; *Standard* (Gemma 4 E2B, 2.6 GB) is best with 8 GB | A key from Anthropic (Claude), OpenRouter, Google Gemini, Groq, OpenAI, or any OpenAI-compatible service |
+| | On-device AI | Basic mode | Your own API key |
+| --- | --- | --- | --- |
+| **What it does** | Answers any question about your marks | No AI: the app answers what-ifs, finals, goals and weights itself, and lists what it can do otherwise | Answers any question about your marks |
+| **Cost** | Free | Free | Paid per use to the AI company (some have free tiers) |
+| **Privacy** | Nothing you ask leaves the phone | Nothing you ask leaves the phone | Your questions, and the marks needed to answer them, go to the company you pick |
+| **Works offline** | Yes | Yes | No |
+| **What you need** | Android 11+, a 64-bit phone, about 6–8 GB of RAM, and a one-time 2.6 GB download (Gemma 4 E2B) | Nothing | A key from Anthropic (Claude), OpenRouter, Google Gemini, Groq, OpenAI, or any OpenAI-compatible service |
 
 **Think longer** (on by default, in Settings → AI assistant) lets the AI reason before it answers: more careful, but slower, especially on a phone.
 
@@ -96,4 +97,4 @@ Download `teach-assist-plus.apk` from the latest [**Release**](https://github.co
 
 MIT. See [LICENSE](LICENSE). Building the app or contributing? See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
-The bundled Montserrat font is under the SIL Open Font License (`assets/fonts/OFL.txt`). The optional on-device AI models (Gemma 4 E2B and Qwen3 0.6B) are not part of this repository; they are downloaded from Hugging Face under the Apache 2.0 licence.
+The bundled Montserrat font is under the SIL Open Font License (`assets/fonts/OFL.txt`). The optional on-device AI model (Gemma 4 E2B) is not part of this repository; it is downloaded from Hugging Face under the Apache 2.0 licence.

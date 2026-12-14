@@ -86,51 +86,61 @@ class _AssistantSettingsTilesState extends State<AssistantSettingsTiles> {
                 leading: const Icon(Icons.auto_awesome_rounded, color: Palette.coral),
                 title: Text(a.description),
                 subtitle: Text(
-                  a.isLocal ? 'Runs on this phone; nothing you ask leaves it' : 'Uses your API key (encrypted on this phone)',
+                  a.isBasic
+                      ? 'What-ifs, finals, goals and weights, worked out by the app. Tap Change for an AI'
+                      : a.isLocal
+                      ? 'Runs on this phone; nothing you ask leaves it'
+                      : 'Uses your API key (encrypted on this phone)',
                   style: muted,
                 ),
                 trailing: TextButton(onPressed: () => openAssistantSetup(context), child: const Text('Change')),
               ),
-              SwitchListTile(
-                secondary: const Icon(Icons.psychology_rounded),
-                title: const Text('Think longer'),
-                subtitle: Text(
-                  a.isLocal && a.localTier == LocalTier.lite
-                      ? 'The Lite model is too small to think first; it phrases the app\'s own answers. '
-                          'The Standard model can'
-                      : a.isLocal
-                          ? 'Thinks before answering. More careful, but noticeably slower on a phone'
-                          : 'More careful answers. A little slower, and uses more of your API credit',
-                  style: muted,
+              if (!a.isBasic)
+                SwitchListTile(
+                  secondary: const Icon(Icons.psychology_rounded),
+                  title: const Text('Think longer'),
+                  subtitle: Text(
+                    a.isLocal
+                        ? 'Thinks before answering. More careful, but noticeably slower on a phone'
+                        : 'More careful answers. A little slower, and uses more of your API credit',
+                    style: muted,
+                  ),
+                  value: a.app.settings.aiThinkHarder,
+                  onChanged: a.setThinkHarder,
                 ),
-                value: a.app.settings.aiThinkHarder,
-                onChanged: a.setThinkHarder,
-              ),
               ListTile(
                 leading: const Icon(Icons.chat_bubble_outline_rounded),
                 title: const Text('Open the assistant'),
-                onTap: () => Navigator.of(context)
-                    .push(MaterialPageRoute<void>(builder: (_) => const AssistantChatScreen())),
+                onTap: () =>
+                    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AssistantChatScreen())),
               ),
-              ListTile(
-                leading: const Icon(Icons.psychology_alt_outlined),
-                title: const Text('What it remembers'),
-                subtitle: Text(a.facts.isEmpty ? 'Nothing yet' : '${a.facts.length} note${a.facts.length == 1 ? '' : 's'}',
-                    style: muted),
-                onTap: () => Navigator.of(context)
-                    .push(MaterialPageRoute<void>(builder: (_) => const AssistantMemoryScreen())),
-              ),
+              if (!a.isBasic)
+                ListTile(
+                  leading: const Icon(Icons.psychology_alt_outlined),
+                  title: const Text('What it remembers'),
+                  subtitle: Text(
+                    a.facts.isEmpty ? 'Nothing yet' : '${a.facts.length} note${a.facts.length == 1 ? '' : 's'}',
+                    style: muted,
+                  ),
+                  onTap: () =>
+                      Navigator.of(context)
+                          .push(MaterialPageRoute<void>(builder: (_) => const AssistantMemoryScreen())),
+                ),
               ListTile(
                 leading: const Icon(Icons.power_settings_new_rounded, color: Palette.coral),
-                title: const Text('Turn off',
-                    style: TextStyle(color: Palette.coral, fontWeight: FontWeight.w600)),
-                subtitle: Text(
-                  a.isLocal
-                      ? 'You can also delete the download (${gb(tierInfo[a.localTier]!.sizeBytes)}) and everything it remembers'
-                      : 'You can also delete your key and everything it remembers',
-                  style: muted,
+                title: const Text(
+                  'Turn off',
+                  style: TextStyle(color: Palette.coral, fontWeight: FontWeight.w600),
                 ),
-                onTap: () => _turnOff(context),
+                subtitle: a.isBasic
+                    ? null
+                    : Text(
+                        a.isLocal
+                            ? 'You can also delete the download (${gb(tierInfo[a.localTier]!.sizeBytes)}) and everything it remembers'
+                            : 'You can also delete your key and everything it remembers',
+                        style: muted,
+                      ),
+                onTap: () => a.isBasic ? a.turnOff(removeEverything: true) : _turnOff(context),
               ),
             ] else if (!a.downloading) ...[
               ListTile(
@@ -185,25 +195,39 @@ class _AssistantSettingsTilesState extends State<AssistantSettingsTiles> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text.rich(TextSpan(children: [
-                const TextSpan(text: 'Turn off: ', style: TextStyle(fontWeight: FontWeight.w700)),
+              Text.rich(
                 TextSpan(
-                  text: local
-                      ? 'hides it. The download stays, so turning it back on is instant.'
-                      : 'hides it. Your key stays saved, so turning it back on is instant.',
-                  style: muted,
+                  children: [
+                    const TextSpan(
+                      text: 'Turn off: ',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    TextSpan(
+                      text: local
+                          ? 'hides it. The download stays, so turning it back on is instant.'
+                          : 'hides it. Your key stays saved, so turning it back on is instant.',
+                      style: muted,
+                    ),
+                  ],
                 ),
-              ])),
+              ),
               const SizedBox(height: 12),
-              Text.rich(TextSpan(children: [
-                const TextSpan(text: 'Delete everything: ', style: TextStyle(fontWeight: FontWeight.w700)),
+              Text.rich(
                 TextSpan(
-                  text: local
-                      ? 'also deletes the downloaded AI (frees $size), the conversation and what it remembers.'
-                      : 'also deletes your API key, the conversation and what it remembers.',
-                  style: muted,
+                  children: [
+                    const TextSpan(
+                      text: 'Delete everything: ',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    TextSpan(
+                      text: local
+                          ? 'also deletes the downloaded AI (frees $size), the conversation and what it remembers.'
+                          : 'also deletes your API key, the conversation and what it remembers.',
+                      style: muted,
+                    ),
+                  ],
                 ),
-              ])),
+              ),
             ],
           ),
           actions: [
@@ -222,9 +246,13 @@ class _AssistantSettingsTilesState extends State<AssistantSettingsTiles> {
     await a.turnOff(removeEverything: choice == 'delete');
     await _refresh();
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(choice == 'delete' ? 'The assistant is off and everything was deleted.' : 'The assistant is off.'),
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            choice == 'delete' ? 'The assistant is off and everything was deleted.' : 'The assistant is off.',
+          ),
+        ),
+      );
     }
   }
 }

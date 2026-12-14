@@ -17,10 +17,13 @@ import 'toolbox.dart';
 
 LiteRtLmVariant variantFor(LocalTier tier) => switch (tier) {
       LocalTier.standard => LiteRtLmModels.gemma4E2bIt.generic,
-      LocalTier.lite => LiteRtLmModels.qwen3_0_6b.dynamicInt4,
     };
 
 String _fileOf(LocalTier tier) => variantFor(tier).file.installFilename;
+
+/// Models earlier test builds could download (the dropped "Lite" Qwen3
+/// 0.6B), deleted when found.
+final _droppedFiles = [LiteRtLmModels.qwen3_0_6b.dynamicInt4.file.installFilename];
 
 class LocalModelManager {
   LocalModelManager._();
@@ -43,24 +46,30 @@ class LocalModelManager {
     var builder = FlutterEdgeAi.installModelFromCatalog(variantFor(tier)).withProgress(onProgress);
     if (cancel != null) builder = builder.withCancelToken(cancel);
     await builder.install();
-    for (final other in LocalTier.values) {
-      if (other != tier) await _removeQuietly(other);
+    for (final file in _droppedFiles) {
+      await _removeQuietly(file);
     }
   }
 
   /// Deletes the downloaded model(s) and frees the space.
   Future<void> removeAll() async {
     await ensureInitialized();
-    for (final t in LocalTier.values) {
-      await _removeQuietly(t);
+    for (final file in [for (final t in LocalTier.values) _fileOf(t), ..._droppedFiles]) {
+      await _removeQuietly(file);
     }
   }
 
-  Future<void> _removeQuietly(LocalTier tier) async {
+  /// Deletes models from earlier builds that are no longer offered.
+  Future<void> removeDropped() async {
+    await ensureInitialized();
+    for (final file in _droppedFiles) {
+      await _removeQuietly(file);
+    }
+  }
+
+  Future<void> _removeQuietly(String file) async {
     try {
-      if (await FlutterEdgeAi.isModelInstalled(_fileOf(tier))) {
-        await FlutterEdgeAi.uninstallModel(_fileOf(tier));
-      }
+      if (await FlutterEdgeAi.isModelInstalled(file)) await FlutterEdgeAi.uninstallModel(file);
     } catch (_) {
       // Already gone.
     }
@@ -71,18 +80,13 @@ class LocalBackend extends AssistantBackend {
   LocalBackend(this.tier, {this.thinkHarder = false});
   final LocalTier tier;
 
-  /// Let the model reason before answering, where it can (Gemma 4 and
-  /// Qwen3 can). Slower on a phone.
+  /// Let the model reason before answering, where it can (Gemma 4 can).
+  /// Slower on a phone.
   final bool thinkHarder;
 
   @override
   String get label => '${tierInfo[tier]!.modelName} (on this phone)';
 
-  /// The Lite model (0.6B) is too small to call tools or think reliably: it
-  /// prints fake tool calls, or thinks until it runs out of room and says
-  /// nothing. It just phrases the app's answers.
-  @override
-  bool get usesTools => tier == LocalTier.standard;
 
   @override
   Future<AssistantReply> respond({

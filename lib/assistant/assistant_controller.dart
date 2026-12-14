@@ -84,12 +84,16 @@ class AssistantController extends ChangeNotifier {
 
   bool get enabled => app.settings.aiEnabled;
   bool get isLocal => app.settings.aiMode == 'local';
-  LocalTier get localTier => app.settings.localTier == 'lite' ? LocalTier.lite : LocalTier.standard;
+
+  /// No AI: the app answers what it can work out itself.
+  bool get isBasic => app.settings.aiMode == 'basic';
+  LocalTier get localTier => LocalTier.standard;
   AiProvider? get provider => providerById(app.settings.aiProvider);
 
   /// "Gemma 4 E2B (on this phone)" or "Claude Opus 5.5 via Claude (Anthropic)".
   String get description {
     if (!enabled) return 'Off';
+    if (isBasic) return 'Basic mode: the app answers, no AI';
     if (isLocal) return '${tierInfo[localTier]!.modelName}, on this phone';
     final p = provider;
     final model = app.settings.aiModel ?? '';
@@ -100,6 +104,21 @@ class AssistantController extends ChangeNotifier {
   Future<void> load() async {
     entries = await memory.chat();
     facts = await memory.facts();
+    // Earlier test builds offered a small "Lite" model, now dropped: its
+    // users move to Basic mode, and its download is deleted.
+    if (app.settings.localTier == 'lite') {
+      await app.updateSettings(app.settings.copyWith(localTier: 'standard', aiMode: isLocal ? 'basic' : null));
+      try {
+        await local.removeAll();
+      } catch (_) {}
+    }
+    notifyListeners();
+  }
+
+  /// Basic mode: no AI, nothing to download.
+  Future<void> useBasic() async {
+    await app.updateSettings(app.settings.copyWith(aiMode: 'basic'));
+    error = null;
     notifyListeners();
   }
 
@@ -308,10 +327,11 @@ class AssistantController extends ChangeNotifier {
 
     AssistantBackend? backend;
     try {
-      backend = await _backend();
+      final basic = isBasic;
+      backend = basic ? null : await _backend();
       final ai = backend;
       // Small models get a short prompt and the app's answers as sentences.
-      final small = !ai.usesTools;
+      final small = !(ai?.usesTools ?? false);
       final system = buildSystemPrompt(
         snapshot: app.snapshot,
         settings: app.settings,
@@ -347,8 +367,13 @@ class AssistantController extends ChangeNotifier {
           ];
 
       /// The model's answer, or the app's own when the model fails and the
-      /// app has already worked the question out.
+      /// app has already worked the question out. In Basic mode, always the
+      /// app's own (or what it can answer).
       Future<AssistantReply> ask(List<ChatTurn> turns, String text) async {
+        if (ai == null) {
+          final own = answers();
+          return AssistantReply(own.isEmpty ? basicHelp(app.snapshot, _now()) : own.join('\n\n'), const []);
+        }
         try {
           return await ai.respond(system: system, history: turns, message: text, runTool: runTool, onStep: addStep);
         } on AssistantException catch (e) {
@@ -372,7 +397,7 @@ class AssistantController extends ChangeNotifier {
           rangeSupport: numbersIn(worked),
         );
       }
-      var bad = check(reply.text);
+      var bad = basic ? const <String>[] : check(reply.text);
       if (bad.isNotEmpty) {
         final retry = await ask(
           [...history, ChatTurn(fromUser: true, text: message), ChatTurn(fromUser: false, text: reply.text)],

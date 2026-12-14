@@ -499,7 +499,8 @@ class _AssistantPage extends StatelessWidget {
           content: const Column(
             children: [
               GuidePoint(Icons.phone_android_rounded, 'Free and private',
-                  'Can run entirely on your phone after a one-time download. Nothing you ask leaves it.'),
+                  'Runs entirely on your phone after a one-time download, or in Basic mode with no download. '
+                      'Nothing you ask leaves it.'),
               GuidePoint(Icons.key_rounded, 'Or use your own API key',
                   'If you have a key from an AI company, you can use that instead.'),
             ],

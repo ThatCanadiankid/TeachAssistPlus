@@ -92,14 +92,14 @@ void main() {
     expect(o.result['answer'], contains('Advanced Functions 86.7%'));
   });
 
-  group('the Lite model', () {
+  group('a model without tools', () {
     late Directory dir;
     late AppController app;
     setUp(() async {
       // ignore: invalid_use_of_visible_for_testing_member
       FlutterSecureStorage.setMockInitialValues({});
       dir = Directory.systemTemp.createTempSync('tap_s2');
-      await SettingsStore(dir).save(const AppSettings(onboardingVersion: 1, aiMode: 'local', localTier: 'lite'));
+      await SettingsStore(dir).save(const AppSettings(onboardingVersion: 1, aiMode: 'local', localTier: 'standard'));
       app = AppController(credentials: CredentialStore(), snapshots: SnapshotStore(dir), settingsStore: SettingsStore(dir));
       await app.init();
       app.snapshot = demoSnapshot(DateTime(2026, 12, 1));

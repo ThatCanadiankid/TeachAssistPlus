@@ -181,25 +181,24 @@ void main() {
 
   group('device check', () {
     const s25 = DeviceInfo(totalRamBytes: 11600000000, freeStorageBytes: 120000000000, sdkInt: 36, abis: ['arm64-v8a']);
-    test('a flagship gets Standard, recommended', () {
-      final v = recommendTier(s25);
+    test('a flagship runs the on-device AI well', () {
+      final v = checkDevice(s25);
       expect(v.tier, LocalTier.standard);
       expect(v.verdict, Verdict.recommended);
     });
 
-    test('a 4 GB phone gets Lite', () {
-      final v = recommendTier(const DeviceInfo(totalRamBytes: 3700000000, freeStorageBytes: 20000000000, sdkInt: 31, abis: ['arm64-v8a']));
-      expect(v.tier, LocalTier.lite);
-      expect(v.verdict, Verdict.recommended);
-      expect(evaluateDevice(const DeviceInfo(totalRamBytes: 3700000000, freeStorageBytes: 20000000000, sdkInt: 31, abis: ['arm64-v8a']), LocalTier.standard).verdict,
-          Verdict.unsupported);
+    test('a 4 GB phone can\'t (Basic mode is offered instead)', () {
+      final v = checkDevice(const DeviceInfo(totalRamBytes: 3700000000, freeStorageBytes: 20000000000, sdkInt: 31, abis: ['arm64-v8a']));
+      expect(v.verdict, Verdict.unsupported);
+      expect(v.checks[2].label, 'Memory');
+      expect(v.checks[2].level, CheckLevel.fail);
     });
 
     test('old Android, 32-bit CPU and a full phone are explained', () {
-      final old = evaluateDevice(const DeviceInfo(totalRamBytes: 8000000000, freeStorageBytes: 50000000000, sdkInt: 29, abis: ['arm64-v8a']), LocalTier.lite);
+      final old = checkDevice(const DeviceInfo(totalRamBytes: 8000000000, freeStorageBytes: 50000000000, sdkInt: 29, abis: ['arm64-v8a']));
       expect(old.verdict, Verdict.unsupported);
       expect(old.checks.first.detail, contains('Android 10'));
-      final arm32 = evaluateDevice(const DeviceInfo(totalRamBytes: 8000000000, freeStorageBytes: 50000000000, sdkInt: 33, abis: ['armeabi-v7a']), LocalTier.lite);
+      final arm32 = checkDevice(const DeviceInfo(totalRamBytes: 8000000000, freeStorageBytes: 50000000000, sdkInt: 33, abis: ['armeabi-v7a']));
       expect(arm32.checks[1].level, CheckLevel.fail);
       final full = evaluateDevice(s25.copyWithFree(1000000000), LocalTier.standard);
       expect(full.checks.last.level, CheckLevel.fail);
@@ -287,9 +286,9 @@ void main() {
       final assistant = AssistantController(app: app, memory: AssistantMemory(dir), credentials: CredentialStore(), local: fake);
       final progress = <int?>[];
       assistant.addListener(() => progress.add(assistant.downloadPercent));
-      expect(await assistant.downloadLocal(LocalTier.lite), isTrue);
+      expect(await assistant.downloadLocal(LocalTier.standard), isTrue);
       expect(app.settings.aiMode, 'local');
-      expect(app.settings.localTier, 'lite');
+      expect(app.settings.localTier, 'standard');
       expect(progress, containsAll([0, 50, null]));
 
       await assistant.turnOff();

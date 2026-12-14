@@ -86,61 +86,54 @@ class _AssistantSettingsTilesState extends State<AssistantSettingsTiles> {
                 leading: const Icon(Icons.auto_awesome_rounded, color: Palette.coral),
                 title: Text(a.description),
                 subtitle: Text(
-                  a.isBasic
-                      ? 'What-ifs, finals, goals and weights, worked out by the app. Tap Change for an AI'
-                      : a.isLocal
+                  a.isLocal
                       ? 'Runs on this phone; nothing you ask leaves it'
                       : 'Uses your API key (encrypted on this phone)',
                   style: muted,
                 ),
                 trailing: TextButton(onPressed: () => openAssistantSetup(context), child: const Text('Change')),
               ),
-              if (!a.isBasic)
-                SwitchListTile(
-                  secondary: const Icon(Icons.psychology_rounded),
-                  title: const Text('Think longer'),
-                  subtitle: Text(
-                    a.isLocal
-                        ? 'Thinks before answering. More careful, but noticeably slower on a phone'
-                        : 'More careful answers. A little slower, and uses more of your API credit',
-                    style: muted,
-                  ),
-                  value: a.app.settings.aiThinkHarder,
-                  onChanged: a.setThinkHarder,
+              SwitchListTile(
+                secondary: const Icon(Icons.psychology_rounded),
+                title: const Text('Think longer'),
+                subtitle: Text(
+                  a.isLocal
+                      ? 'Thinks before answering. More careful, but noticeably slower on a phone'
+                      : 'More careful answers. A little slower, and uses more of your API credit',
+                  style: muted,
                 ),
+                value: a.app.settings.aiThinkHarder,
+                onChanged: a.setThinkHarder,
+              ),
               ListTile(
                 leading: const Icon(Icons.chat_bubble_outline_rounded),
                 title: const Text('Open the assistant'),
                 onTap: () =>
                     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AssistantChatScreen())),
               ),
-              if (!a.isBasic)
-                ListTile(
-                  leading: const Icon(Icons.psychology_alt_outlined),
-                  title: const Text('What it remembers'),
-                  subtitle: Text(
-                    a.facts.isEmpty ? 'Nothing yet' : '${a.facts.length} note${a.facts.length == 1 ? '' : 's'}',
-                    style: muted,
-                  ),
-                  onTap: () =>
-                      Navigator.of(context)
-                          .push(MaterialPageRoute<void>(builder: (_) => const AssistantMemoryScreen())),
+              ListTile(
+                leading: const Icon(Icons.psychology_alt_outlined),
+                title: const Text('What it remembers'),
+                subtitle: Text(
+                  a.facts.isEmpty ? 'Nothing yet' : '${a.facts.length} note${a.facts.length == 1 ? '' : 's'}',
+                  style: muted,
                 ),
+                onTap: () =>
+                    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AssistantMemoryScreen())),
+              ),
               ListTile(
                 leading: const Icon(Icons.power_settings_new_rounded, color: Palette.coral),
                 title: const Text(
                   'Turn off',
                   style: TextStyle(color: Palette.coral, fontWeight: FontWeight.w600),
                 ),
-                subtitle: a.isBasic
-                    ? null
-                    : Text(
-                        a.isLocal
-                            ? 'You can also delete the download (${gb(tierInfo[a.localTier]!.sizeBytes)}) and everything it remembers'
-                            : 'You can also delete your key and everything it remembers',
-                        style: muted,
-                      ),
-                onTap: () => a.isBasic ? a.turnOff(removeEverything: true) : _turnOff(context),
+                subtitle: Text(
+                  a.isLocal
+                      ? 'You can also delete the download (${gb(tierInfo[a.localTier]!.sizeBytes)}) and everything it remembers'
+                      : 'You can also delete your key and everything it remembers',
+                  style: muted,
+                ),
+                onTap: () => _turnOff(context),
               ),
             ] else if (!a.downloading) ...[
               ListTile(

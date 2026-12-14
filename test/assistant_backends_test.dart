@@ -187,7 +187,7 @@ void main() {
       expect(v.verdict, Verdict.recommended);
     });
 
-    test('a 4 GB phone can\'t (Basic mode is offered instead)', () {
+    test('a 4 GB phone can\'t (an API key is offered instead)', () {
       final v = checkDevice(const DeviceInfo(totalRamBytes: 3700000000, freeStorageBytes: 20000000000, sdkInt: 31, abis: ['arm64-v8a']));
       expect(v.verdict, Verdict.unsupported);
       expect(v.checks[2].label, 'Memory');

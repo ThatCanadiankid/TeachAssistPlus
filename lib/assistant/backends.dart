@@ -43,10 +43,6 @@ const maxToolRounds = 6;
 abstract class AssistantBackend {
   String get label;
 
-  /// Whether the model calls the app's tools itself. Small models don't:
-  /// they get a short prompt and the app's results as plain sentences.
-  bool get usesTools => true;
-
   Future<AssistantReply> respond({
     required String system,
     required List<ChatTurn> history,

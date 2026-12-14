@@ -56,9 +56,6 @@ class _AssistantSetupScreenState extends State<AssistantSetupScreen> {
   bool _checked = false;
   DeviceInfo? _device;
   LocalTier? _tier;
-
-  /// Basic mode (no AI) picked instead of the on-device AI.
-  bool? _basic;
   final Map<LocalTier, bool> _installed = {};
 
   // Own key
@@ -139,16 +136,9 @@ class _AssistantSetupScreenState extends State<AssistantSetupScreen> {
     if (!mounted) return;
     setState(() {
       _device = info;
-      // Basic mode when the on-device AI won't run well here.
-      _basic ??= info != null && checkDevice(info).verdict == Verdict.unsupported;
       _checking = false;
       _checked = true;
     });
-  }
-
-  Future<void> _useBasic() async {
-    await _assistant.useBasic();
-    _go(SetupStep.done);
   }
 
   Future<void> _download(LocalTier tier) async {
@@ -362,9 +352,9 @@ class _AssistantSetupScreenState extends State<AssistantSetupScreen> {
             ),
             ChoiceCard(
               icon: Icons.phone_android_rounded,
-              title: 'Use it free on this phone',
-              text: 'Private: nothing leaves your phone. The on-device AI (a one-time '
-                  '${gb(tierInfo[LocalTier.standard]!.sizeBytes)} download), or Basic mode with no download.',
+              title: 'Use the free on-device AI',
+              text: 'Private: nothing leaves your phone, and it works offline. Needs a one-time '
+                  '${gb(tierInfo[LocalTier.standard]!.sizeBytes)} download and a fairly recent phone.',
               onTap: () => _go(SetupStep.device),
             ),
           ],
@@ -380,19 +370,12 @@ class _AssistantSetupScreenState extends State<AssistantSetupScreen> {
     final verdict = device == null ? null : checkDevice(device);
     final unsupported = verdict?.verdict == Verdict.unsupported;
     final installed = _installed[tier] ?? false;
-    final basic = _basic ?? false;
-
-    final aiBadge = switch (verdict?.verdict) {
-      Verdict.unsupported => ('Won\'t run here', Palette.coral),
-      Verdict.mayBeSlow => ('May be slow', Palette.goldDeep),
-      Verdict.recommended => ('Recommended', Palette.success),
-      null => null,
-    };
 
     return GuidePage(
       icon: Icons.phone_android_rounded,
-      title: 'Free, on your phone',
-      body: 'Two free options. Neither sends anything you ask anywhere.',
+      title: 'Free AI on your phone',
+      body: 'It runs entirely on this phone (${info.modelName}), so nothing you ask leaves it, and it works '
+          'offline. First, a quick check that your phone can run it.',
       content: _checking
           ? const Padding(
               padding: EdgeInsets.symmetric(vertical: 40),
@@ -405,102 +388,78 @@ class _AssistantSetupScreenState extends State<AssistantSetupScreen> {
                   const _WhatIsAKey(),
                   const SizedBox(height: 16),
                 ],
-                ChoiceCard(
-                  icon: Icons.auto_awesome_rounded,
-                  title: 'On-device AI · ${gb(info.sizeBytes)}',
-                  text: 'Understands any question about your marks and explains things. Works offline. '
-                      '(${info.modelName})${installed ? '\nAlready downloaded.' : ''}',
-                  badge: aiBadge?.$1,
-                  badgeColor: aiBadge?.$2,
-                  selected: !basic,
-                  onTap: () => setState(() => _basic = false),
-                ),
-                ChoiceCard(
-                  icon: Icons.calculate_outlined,
-                  title: 'Basic · no download',
-                  text: 'No AI. The app answers what-ifs, final exam marks, goals and weights itself, exactly. '
-                      'It can\'t chat or answer other questions.',
-                  badge: unsupported ? 'Recommended' : null,
-                  selected: basic,
-                  onTap: () => setState(() => _basic = true),
-                ),
-                if (!basic) ...[
-                  const SizedBox(height: 6),
-                  Text('Your phone', style: Theme.of(context).textTheme.titleSmall),
-                  const SizedBox(height: 8),
-                  if (verdict == null)
-                    Text(
-                      'Couldn\'t check this phone. The on-device AI needs Android 11 or newer, a 64-bit processor, '
-                      'and about ${gb(info.minRamBytes + 400000000)} of RAM.',
-                      style: TextStyle(color: colors.muted, fontSize: 13),
-                    )
-                  else
-                    for (final c in verdict.checks) _CheckRow(c),
-                  const SizedBox(height: 14),
-                  if (unsupported)
-                    Text(
-                      'Sorry, this phone can\'t run the on-device AI. Basic mode works on any phone, or you can use '
-                      'an API key (some services have free tiers).',
-                      style: TextStyle(color: colors.muted, fontSize: 13),
-                    )
-                  else if (!installed)
-                    SoftCard(
-                      color: colors.softFill,
-                      padding: const EdgeInsets.all(14),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Icon(Icons.download_rounded, color: Palette.coral),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text.rich(
-                              TextSpan(children: [
-                                TextSpan(
-                                  text: 'Download size: ${gb(info.sizeBytes)}\n',
-                                  style: const TextStyle(fontWeight: FontWeight.w700),
-                                ),
-                                TextSpan(
-                                  text: 'It\'s free. Use Wi-Fi if you can: on mobile data this uses '
-                                      '${gb(info.sizeBytes)} of your plan. It takes the same space on your phone '
-                                      'and you can delete it any time in Settings.',
-                                  style: TextStyle(color: colors.muted, fontSize: 12.5, height: 1.4),
-                                ),
-                              ]),
-                            ),
-                          ),
-                        ],
-                      ),
+                Text('Your phone', style: Theme.of(context).textTheme.titleSmall),
+                const SizedBox(height: 8),
+                if (verdict == null)
+                  Text(
+                    'Couldn\'t check this phone. The on-device AI needs Android 11 or newer, a 64-bit processor, '
+                    'and about ${gb(info.minRamBytes + 400000000)} of RAM.',
+                    style: TextStyle(color: colors.muted, fontSize: 13),
+                  )
+                else
+                  for (final c in verdict.checks) _CheckRow(c),
+                const SizedBox(height: 14),
+                if (unsupported)
+                  SoftCard(
+                    color: colors.softFill,
+                    padding: const EdgeInsets.all(14),
+                    child: Text(
+                      'Sorry, this phone can\'t run the on-device AI. You can still use the assistant with an API key '
+                      '(some services have free tiers).',
+                      style: TextStyle(color: colors.muted, fontSize: 13, height: 1.4),
                     ),
-                ],
+                  )
+                else if (installed)
+                  Text('Already downloaded.', style: TextStyle(color: colors.muted, fontSize: 13))
+                else
+                  SoftCard(
+                    color: colors.softFill,
+                    padding: const EdgeInsets.all(14),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(Icons.download_rounded, color: Palette.coral),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text.rich(
+                            TextSpan(children: [
+                              TextSpan(
+                                text: 'Download size: ${gb(info.sizeBytes)}\n',
+                                style: const TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                              TextSpan(
+                                text: 'It\'s free. Use Wi-Fi if you can: on mobile data this uses '
+                                    '${gb(info.sizeBytes)} of your plan. It takes the same space on your phone '
+                                    'and you can delete it any time in Settings.',
+                                style: TextStyle(color: colors.muted, fontSize: 12.5, height: 1.4),
+                              ),
+                            ]),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
               ],
             ),
       actions: [
         if (!_checking)
-          FilledButton(
-            onPressed: basic
-                ? _useBasic
-                : unsupported
-                    ? null
-                    : () => _download(tier),
-            child: Text(basic
-                ? 'Use Basic mode'
-                : unsupported
-                    ? 'Not available on this phone'
-                    : installed
-                        ? 'Turn it on'
-                        : 'Download (${gb(info.sizeBytes)})'),
-          ),
+          unsupported
+              ? FilledButton(onPressed: () => _go(SetupStep.provider), child: const Text('Use an API key'))
+              : FilledButton(
+                  onPressed: () => _download(tier),
+                  child: Text(installed ? 'Turn it on' : 'Download (${gb(info.sizeBytes)})'),
+                ),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            if (_noKey || unsupported)
+            if (_noKey && !unsupported)
               Flexible(
                 child: TextButton(
                   onPressed: () => _go(SetupStep.provider),
                   child: const Text('Use an API key instead'),
                 ),
               ),
-            if (widget.fromOnboarding || _noKey)
+            if (widget.fromOnboarding || _noKey || unsupported)
               Flexible(
                 child: TextButton(
                   onPressed: () => Navigator.of(context).pop(false),
@@ -775,13 +734,10 @@ class _AssistantSetupScreenState extends State<AssistantSetupScreen> {
     return GuidePage(
       icon: Icons.check_circle_outline_rounded,
       title: 'Your assistant is ready',
-      body: a.isBasic
-          ? 'Basic mode is on. Ask what-ifs, final exam marks, goals or weights, and the app works them out from '
-              'your marks. You can switch to the on-device AI or an API key any time in Settings.'
-          : a.isLocal
-              ? 'It runs on this phone (${a.description.split(',').first}). The first answer takes a few seconds '
-                  'while it loads.'
-              : 'It uses ${a.description}. Your key is stored encrypted on this phone.',
+      body: a.isLocal
+          ? 'It runs on this phone (${a.description.split(',').first}). The first answer takes a few seconds '
+              'while it loads.'
+          : 'It uses ${a.description}. Your key is stored encrypted on this phone.',
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

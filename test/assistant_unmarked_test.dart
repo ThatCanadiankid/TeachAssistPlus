@@ -9,6 +9,7 @@ import 'package:teach_assist_plus/assistant/backends.dart';
 import 'package:teach_assist_plus/assistant/device_check.dart';
 import 'package:teach_assist_plus/assistant/grounding.dart';
 import 'package:teach_assist_plus/assistant/memory.dart';
+import 'package:teach_assist_plus/assistant/toolbox.dart';
 import 'package:teach_assist_plus/data/credential_store.dart';
 import 'package:teach_assist_plus/data/demo_data.dart';
 import 'package:teach_assist_plus/data/settings_store.dart';
@@ -25,7 +26,7 @@ class _NoModel implements LocalModels {
   @override
   Future<void> removeAll() async => removed = true;
   @override
-  AssistantBackend backend(LocalTier tier, {bool thinkHarder = false}) => throw StateError('Basic mode used a model');
+  AssistantBackend backend(LocalTier tier, {bool thinkHarder = false}) => throw StateError('no model expected');
 }
 
 CategoryMark _m(String key, double score, double outOf, double weight) =>
@@ -77,7 +78,7 @@ void main() {
     // ignore: invalid_use_of_visible_for_testing_member
     FlutterSecureStorage.setMockInitialValues({});
     dir = Directory.systemTemp.createTempSync('tap_basic');
-    await SettingsStore(dir).save(const AppSettings(onboardingVersion: 1, aiMode: 'basic'));
+    await SettingsStore(dir).save(const AppSettings(onboardingVersion: 1));
     app = AppController(credentials: CredentialStore(), snapshots: SnapshotStore(dir), settingsStore: SettingsStore(dir));
     await app.init();
     app.snapshot = demoSnapshot(DateTime(2026, 12, 1));
@@ -85,69 +86,50 @@ void main() {
   });
   tearDown(() => dir.deleteSync(recursive: true));
 
-  AssistantController basic() =>
+  AssistantController assistant() =>
       AssistantController(app: app, memory: AssistantMemory(dir), credentials: CredentialStore(), local: local, clock: () => now);
 
-  test('answers a what-if itself, exactly, with no model', () async {
-    final a = basic();
-    expect(a.isBasic, isTrue);
-    expect(a.description, 'Basic mode: the app answers, no AI');
-    await a.send('What would my math grade be if I got a 95% on my next test?');
-    expect(a.error, isNull);
-    expect(a.entries.last.text, startsWith('If you get 95% on your next test in Advanced Functions, your mark would go from 86.7%'));
-    expect(a.entries.last.steps, ['Worked out what-ifs for Advanced Functions']);
-  });
-
-  test('"what\'s my math mark?" gets the course summary', () async {
-    final a = basic();
-    await a.send('What\'s my math mark?');
-    expect(a.entries.last.text, startsWith('Your Advanced Functions mark is 86.7%.'));
-    expect(a.entries.last.text, contains('Not marked yet: Bonus Identity'));
-  });
-
-  test('anything else: what it can answer, with the student\'s own courses', () async {
-    final a = basic();
-    await a.send('Sonion');
-    final help = a.entries.last.text;
-    expect(help, startsWith('In Basic mode the app answers these itself'));
-    expect(help, contains('"What if I get 85% on my next Advanced Functions test?"'));
-    expect(help, contains('"What if Bonus Identity gets 9/10?"'));
-    expect(help, contains('Settings → AI assistant'));
-  });
+  Toolbox tools() => Toolbox(snapshot: () => app.snapshot, settings: () => app.settings, memory: AssistantMemory(dir), clock: () => now);
 
   group('"my ungraded assignment"', () {
+    const q = 'If my ungraded English assignment gets a 9/10 what will my grade be';
+
     test('the only unmarked one is used, with its real weights', () async {
       app.snapshot = englishWith([_thesis], now);
-      final plan = planCalls('If my ungraded English assignment gets a 9/10 what will my grade be', app.snapshot, now: now);
+      final plan = planCalls(q, app.snapshot, now: now);
       expect(plan.single.args, {'course': 'ENG4U1-1', 'assessment': 'ungraded assignment', 'scores': [90.0]});
-      final a = basic();
-      await a.send('If my ungraded English assignment gets a 9/10 what will my grade be');
-      expect(a.entries.last.text, startsWith('If you get 90% on "Novel Thesis and Response", your English mark would go'));
-      expect(a.entries.last.text, contains('Its TeachAssist weights are Thinking 3, Communication 3, Application 3'));
+      final o = await tools().run(plan.single.tool, plan.single.args);
+      expect(o.result['answer'], startsWith('If you get 90% on "Novel Thesis and Response", your English mark would go'));
+      expect(o.result['answer'], contains('Its TeachAssist weights are Thinking 3, Communication 3, Application 3'));
     });
 
     test('with two, it asks which', () async {
       app.snapshot = englishWith([_thesis, _seminar], now);
-      final a = basic();
-      await a.send('If my ungraded English assignment gets a 9/10 what will my grade be');
-      expect(a.entries.last.text,
-          'Which one do you mean? Not marked yet in English: Novel Thesis and Response, Poetry Seminar.');
+      final plan = planCalls(q, app.snapshot, now: now);
+      final o = await tools().run(plan.single.tool, plan.single.args);
+      expect(o.result['answer'], 'Which one do you mean? Not marked yet in English: Novel Thesis and Response, Poetry Seminar.');
     });
   });
 
-  group('earlier Lite users', () {
-    test('on-device Lite moves to Basic mode and its download is deleted', () async {
+  group('earlier test builds', () {
+    test('on-device Lite is switched off and its download deleted', () async {
       await app.updateSettings(app.settings.copyWith(aiMode: 'local', localTier: 'lite'));
-      final a = basic();
-      await a.load();
-      expect(app.settings.aiMode, 'basic');
+      await assistant().load();
+      expect(app.settings.aiMode, 'off');
       expect(app.settings.localTier, 'standard');
       expect(local.removed, isTrue);
     });
 
+    test('Basic mode is switched off', () async {
+      await app.updateSettings(app.settings.copyWith(aiMode: 'basic'));
+      await assistant().load();
+      expect(app.settings.aiMode, 'off');
+      expect(local.removed, isFalse);
+    });
+
     test('someone using an API key keeps it', () async {
       await app.updateSettings(app.settings.copyWith(aiMode: 'cloud', localTier: 'lite'));
-      await basic().load();
+      await assistant().load();
       expect(app.settings.aiMode, 'cloud');
       expect(app.settings.localTier, 'standard');
     });

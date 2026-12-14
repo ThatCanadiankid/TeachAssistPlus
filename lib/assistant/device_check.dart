@@ -27,9 +27,9 @@ class DeviceInfo {
 }
 
 /// The two downloads on offer.
-/// The on-device model on offer. (A smaller "Lite" model was tried and
-/// dropped: too weak to be useful. Phones that can't run Standard get Basic
-/// mode, where the app answers without an AI.)
+/// The on-device model on offer (Gemma 4 E2B). A smaller "Lite" model was
+/// tried and dropped as too weak; phones that can't run this need an API key
+/// for the assistant.
 enum LocalTier { standard }
 
 class LocalTierInfo {

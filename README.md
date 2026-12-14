@@ -63,15 +63,16 @@ Ask things like:
 - **It remembers what you tell it**, like "my chem tests are usually worth 25%" or "keep answers short". You can see and delete these notes, and it never stores your marks; it reads them fresh each time.
 - **It only reads what the app already has.** The assistant never connects to TeachAssist itself.
 
-There are three ways to run it. Setup walks you through the choice, checks your phone first, and shows the download size before anything downloads.
+There are two ways to run it. Setup walks you through the choice, checks your phone first, and shows the download size before anything downloads.
 
-| | On-device AI | Basic mode | Your own API key |
-| --- | --- | --- | --- |
-| **What it does** | Answers any question about your marks | No AI: the app answers what-ifs, finals, goals and weights itself, and lists what it can do otherwise | Answers any question about your marks |
-| **Cost** | Free | Free | Paid per use to the AI company (some have free tiers) |
-| **Privacy** | Nothing you ask leaves the phone | Nothing you ask leaves the phone | Your questions, and the marks needed to answer them, go to the company you pick |
-| **Works offline** | Yes | Yes | No |
-| **What you need** | Android 11+, a 64-bit phone, about 6–8 GB of RAM, and a one-time 2.6 GB download (Gemma 4 E2B) | Nothing | A key from Anthropic (Claude), OpenRouter, Google Gemini, Groq, OpenAI, or any OpenAI-compatible service |
+| | On-device AI | Your own API key |
+| --- | --- | --- |
+| **Cost** | Free | Paid per use to the AI company (some have free tiers) |
+| **Privacy** | Nothing you ask leaves the phone | Your questions, and the marks needed to answer them, go to the company you pick |
+| **Works offline** | Yes | No |
+| **What you need** | Android 11+, a 64-bit phone, about 6–8 GB of RAM, and a one-time 2.6 GB download (Gemma 4 E2B) | A key from Anthropic (Claude), OpenRouter, Google Gemini, Groq, OpenAI, or any OpenAI-compatible service |
+
+Phones that can't run the on-device AI can use the assistant with an API key, or do without it; the rest of the app works the same.
 
 **Think longer** (on by default, in Settings → AI assistant) lets the AI reason before it answers: more careful, but slower, especially on a phone.
 

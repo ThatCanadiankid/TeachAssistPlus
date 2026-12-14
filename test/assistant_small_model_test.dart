@@ -16,17 +16,15 @@ import 'package:teach_assist_plus/data/demo_data.dart';
 import 'package:teach_assist_plus/data/settings_store.dart';
 import 'package:teach_assist_plus/data/snapshot_store.dart';
 
-/// Stands in for the Lite on-device model: no tools, records what it was given.
-class _SmallModel extends AssistantBackend {
-  _SmallModel(this.replies);
+/// Stands in for a model; records what it was given.
+class _Model extends AssistantBackend {
+  _Model(this.replies);
   final List<String?> replies; // null = an empty answer
   final systems = <String>[];
   final messages = <String>[];
 
   @override
-  String get label => 'small';
-  @override
-  bool get usesTools => false;
+  String get label => 'model';
 
   @override
   Future<AssistantReply> respond({
@@ -61,7 +59,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final now = DateTime(2026, 12, 1, 12);
 
-  group('cleaning up what a small model writes', () {
+  group('cleaning up what the on-device model writes', () {
     test('the reply from the bug report', () {
       const raw = '<tool_code>get_overview</tool_code>\n**Response:**\nYour current semester average is 89.0% '
           'with a goal of 90%.\n\n**Explanation:**\nTo track your progress, I can check your current course scores '
@@ -92,7 +90,7 @@ void main() {
     expect(o.result['answer'], contains('Advanced Functions 86.7%'));
   });
 
-  group('a model without tools', () {
+  group('when the model fails', () {
     late Directory dir;
     late AppController app;
     setUp(() async {
@@ -109,19 +107,8 @@ void main() {
     AssistantController assistant(AssistantBackend model) =>
         AssistantController(app: app, memory: AssistantMemory(dir), credentials: CredentialStore(), local: _Local(model), clock: () => now);
 
-    test('gets a short prompt and the app\'s answer as plain sentences', () async {
-      final model = _SmallModel(['That would raise your math mark a little.']);
-      final a = assistant(model);
-      await a.send('What would my math grade be if I got a 95% on my next test?');
-      expect(model.systems.single, isNot(contains('explain_weights')));
-      expect(model.systems.single.length, lessThan(1200));
-      expect(model.messages.single, contains('The app worked out'));
-      expect(model.messages.single, contains('If you get 95% on your next test in Advanced Functions'));
-      expect(model.messages.single, isNot(contains('{'))); // no JSON
-    });
-
     test('if it gives nothing, the app\'s own answer is shown instead of an error', () async {
-      final a = assistant(_SmallModel([null]));
+      final a = assistant(_Model([null]));
       await a.send('What would my math grade be if I got a 95% on my next test?');
       expect(a.error, isNull);
       expect(a.entries, hasLength(2));
@@ -129,7 +116,7 @@ void main() {
     });
 
     test('with nothing worked out, an empty answer is still an error', () async {
-      final a = assistant(_SmallModel([null]));
+      final a = assistant(_Model([null]));
       await a.send('Tell me a joke');
       expect(a.error, contains('empty answer'));
       expect(a.entries, isEmpty);

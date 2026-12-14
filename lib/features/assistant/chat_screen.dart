@@ -208,11 +208,9 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
         Padding(
           padding: const EdgeInsets.only(bottom: 6),
           child: Text(
-            a.isBasic
-                ? 'Basic mode: answers are worked out by the app from your marks.'
-                : a.isLocal
-                    ? 'Runs on this phone. Answers can be wrong; check important numbers.'
-                    : 'Sent to ${a.provider?.name ?? 'your AI service'}. Answers can be wrong; check important numbers.',
+            a.isLocal
+                ? 'Runs on this phone. Answers can be wrong; check important numbers.'
+                : 'Sent to ${a.provider?.name ?? 'your AI service'}. Answers can be wrong; check important numbers.',
             style: TextStyle(color: colors.muted, fontSize: 11),
           ),
         ),

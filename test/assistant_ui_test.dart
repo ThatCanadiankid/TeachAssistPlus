@@ -147,7 +147,8 @@ void main() {
     await t.tap(find.text('No, or I don\'t know what that is'));
     await t.pumpAndSettle();
     expect(find.text('What\'s an API key?'), findsOneWidget);
-    expect(find.text('Recommended'), findsOneWidget);
+    expect(find.text('Your phone'), findsOneWidget);
+    expect(find.textContaining('Download size: 2.6 GB', findRichText: true), findsOneWidget);
     expect(find.textContaining('Android version', findRichText: true), findsOneWidget);
 
     await t.tap(find.text('Download (2.6 GB)'));

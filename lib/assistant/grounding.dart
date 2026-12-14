@@ -16,8 +16,6 @@ library;
 
 import 'dart:convert';
 
-import '../data/changes.dart' show courseMarkOf;
-import '../data/stats.dart';
 import '../ta/models.dart';
 import 'insights.dart';
 import 'toolbox.dart' show ungradedWords;
@@ -196,33 +194,6 @@ List<PlannedCall> planCalls(
 
 final _markWords = RegExp(r'\b(mark|marks|grade|grades|doing|standing|percent|score|level|status)\b');
 
-/// What Basic mode (no AI) can answer, with examples from the student's own
-/// courses.
-String basicHelp(GradesSnapshot? s, DateTime now) {
-  final courses = [
-    for (final c in s?.home.courses ?? const <Course>[])
-      if (!c.isPlaceholder && isCurrentCourse(c, now) && courseMarkOf(c, s!.reports[c.key]) != null) c,
-  ];
-  String name(int i, String fallback) => courses.length > i ? courses[i].displayName : fallback;
-  String? pending;
-  for (final c in courses) {
-    final p = s!.reports[c.key]?.assessments.where((a) => a.isPending).firstOrNull;
-    if (p != null) {
-      pending = p.name;
-      break;
-    }
-  }
-  return [
-    'In Basic mode the app answers these itself, from your marks:',
-    '- What-ifs: "What if I get 85% on my next ${name(0, 'math')} test?"',
-    if (pending != null) '- Something not marked yet: "What if $pending gets 9/10?"',
-    '- Finals: "What do I need on the ${name(courses.length > 1 ? 1 : 0, 'English')} exam to get 85?"',
-    '- Goals and your average: "How close am I to my goal?"',
-    '- Weights: "What do the weights mean in ${name(0, 'math')}?"',
-    'For other questions, turn on the on-device AI or use an API key in Settings → AI assistant.',
-  ].join('\n');
-}
-
 /// What goes under the student's question when the app looked things up
 /// first.
 String groundingNote(List<(String tool, Map<String, Object?> result)> results, {bool followUp = false}) => [
@@ -232,20 +203,6 @@ String groundingNote(List<(String tool, Map<String, Object?> result)> results, {
           'what the student asked. If it has an "instruction", follow it.]',
       for (final (tool, result) in results) '$tool: ${jsonEncode(result)}',
     ].join('\n');
-
-/// For a small model: just the app's ready-made answers, as sentences.
-String plainGroundingNote(List<Map<String, Object?>> results) {
-  final lines = [
-    for (final r in results)
-      if (r['answer'] case final String a)
-        a
-      else if (r['instruction'] case final String i)
-        i,
-  ];
-  if (lines.isEmpty) return '';
-  return 'The app worked out (use these numbers exactly, and say them in your own words):\n'
-      '${lines.map((l) => '- $l').join('\n')}';
-}
 
 /// The correction sent when an answer used numbers the app didn't produce.
 String correctionNote(List<String> bad, List<String> answers) => [

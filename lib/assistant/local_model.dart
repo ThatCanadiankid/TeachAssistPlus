@@ -119,18 +119,17 @@ class LocalBackend extends AssistantBackend {
     } catch (e) {
       throw AssistantException('The on-device AI couldn\'t start ($e). Try restarting the app.');
     }
-    final thinking = usesTools && thinkHarder && variantFor(tier).supportsThinking;
+    final thinking = thinkHarder && variantFor(tier).supportsThinking;
     final chat = await model.openChat(
       tools: [
-        if (usesTools)
-          for (final t in toolSpecs) Tool(name: t.name, description: t.description, parameters: t.parameters),
+        for (final t in toolSpecs) Tool(name: t.name, description: t.description, parameters: t.parameters),
       ],
-      supportsFunctionCalls: usesTools,
+      supportsFunctionCalls: true,
       enableThinking: thinking,
       systemInstruction: instructions,
       // Thinking takes tokens too.
-      maxOutputTokens: thinking ? 1500 : usesTools ? 700 : 400,
-      temperature: usesTools ? 0.3 : 0.2,
+      maxOutputTokens: thinking ? 1500 : 700,
+      temperature: 0.3,
     );
 
     final steps = <String>[];
@@ -151,7 +150,7 @@ class LocalBackend extends AssistantBackend {
               break;
           }
         }
-        if (calls.isEmpty || !usesTools) {
+        if (calls.isEmpty) {
           final answer = cleanLocalReply(text.toString());
           if (answer.isEmpty) throw const AssistantException('The on-device AI gave an empty answer. Try rephrasing.');
           return AssistantReply(answer, steps);
@@ -177,7 +176,7 @@ class LocalBackend extends AssistantBackend {
 
 String _clip(String s, int n) => s.length <= n ? s : '${s.substring(0, n)}…';
 
-/// Tidies what a small on-device model wrote: drops reasoning left inline,
+/// Tidies what the on-device model wrote: drops reasoning left inline,
 /// tool calls it printed as text instead of making them, mentions of the
 /// app's tool names, and "Response:"/"Explanation:" scaffolding.
 String cleanLocalReply(String raw) {
